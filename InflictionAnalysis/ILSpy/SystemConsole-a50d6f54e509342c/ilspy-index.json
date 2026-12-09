@@ -1,0 +1,125 @@
+{
+  "schema": "infliction.ilspy-index.v1",
+  "input": "C:\\Program Files\\dotnet\\shared\\Microsoft.NETCore.App\\10.0.11\\System.Console.dll",
+  "input_sha256": "a50d6f54e509342c49b6b7c8d72684f68701fc97fade19956d4618a4a30e84fa",
+  "output_dir": "C:\\Users\\Gstv\\Documents\\Default Project\\codepilot\\InflictionAnalysis\\ILSpy\\SystemConsole-a50d6f54e509342c",
+  "files_total": 29,
+  "files": [
+    {
+      "path": "--y__InlineArray2.cs",
+      "size_bytes": 229
+    },
+    {
+      "path": "--y__InlineArray3.cs",
+      "size_bytes": 229
+    },
+    {
+      "path": "FxResources.System.Console/SR.cs",
+      "size_bytes": 73
+    },
+    {
+      "path": "FxResources.System.Console.SR.resx",
+      "size_bytes": 9143
+    },
+    {
+      "path": "ILLink.Substitutions.xml",
+      "size_bytes": 834
+    },
+    {
+      "path": "Interop.cs",
+      "size_bytes": 26467
+    },
+    {
+      "path": "Properties/AssemblyInfo.cs",
+      "size_bytes": 1362
+    },
+    {
+      "path": "System/Console.cs",
+      "size_bytes": 23349
+    },
+    {
+      "path": "System/ConsoleCancelEventArgs.cs",
+      "size_bytes": 299
+    },
+    {
+      "path": "System/ConsoleCancelEventHandler.cs",
+      "size_bytes": 112
+    },
+    {
+      "path": "System/ConsoleColor.cs",
+      "size_bytes": 220
+    },
+    {
+      "path": "System/ConsoleKey.cs",
+      "size_bytes": 2182
+    },
+    {
+      "path": "System/ConsoleKeyInfo.cs",
+      "size_bytes": 1511
+    },
+    {
+      "path": "System/ConsoleModifiers.cs",
+      "size_bytes": 116
+    },
+    {
+      "path": "System/ConsolePal.cs",
+      "size_bytes": 29925
+    },
+    {
+      "path": "System/ConsoleSpecialKey.cs",
+      "size_bytes": 85
+    },
+    {
+      "path": "System/SR.cs",
+      "size_bytes": 6066
+    },
+    {
+      "path": "System.Console.csproj",
+      "size_bytes": 728
+    },
+    {
+      "path": "System.IO/ConsoleStream.cs",
+      "size_bytes": 2133
+    },
+    {
+      "path": "System.IO/Error.cs",
+      "size_bytes": 581
+    },
+    {
+      "path": "System.IO/SyncTextReader.cs",
+      "size_bytes": 2777
+    },
+    {
+      "path": "System.IO/Win32Marshal.cs",
+      "size_bytes": 2063
+    },
+    {
+      "path": "System.Text/ConsoleEncoding.cs",
+      "size_bytes": 3401
+    },
+    {
+      "path": "System.Text/DecoderDBCS.cs",
+      "size_bytes": 7656
+    },
+    {
+      "path": "System.Text/EncodingExtensions.cs",
+      "size_bytes": 256
+    },
+    {
+      "path": "System.Text/EncodingHelper.cs",
+      "size_bytes": 443
+    },
+    {
+      "path": "System.Text/OSEncoder.cs",
+      "size_bytes": 6518
+    },
+    {
+      "path": "System.Text/OSEncoding.cs",
+      "size_bytes": 6791
+    },
+    {
+      "path": "System.Text/ValueStringBuilder.cs",
+      "size_bytes": 1650
+    }
+  ]
+}

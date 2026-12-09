@@ -1,0 +1,290 @@
+/**
+ * INFLICTION - Electron Hauptprozess
+ * Startet das Python-Backend und öffnet das Editor-Fenster.
+ */
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require("electron");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const net = require("net");
+const http = require("http");
+const crypto = require("crypto");
+const { stopBackendBeforeQuit } = require("./backend_shutdown.cjs");
+
+let BACKEND_PORT = process.env.INFLICTION_PORT || "8377";
+let BACKEND_URL;
+const BACKEND_TOKEN = crypto.randomBytes(24).toString("hex");
+
+// Im paketierten Build ist der Programmordner schreibgeschuetzt -
+// dann den Benutzerordner als Standard-Projekt nehmen.
+const PACKAGED = app.isPackaged;
+const WORKSPACE =
+  process.env.INFLICTION_WORKSPACE ||
+  (PACKAGED
+    ? path.join(app.getPath("documents"), "Infliction")
+    : path.dirname(app.getAppPath()));
+
+let mainWindow = null;
+let backendProc = null;
+const hasInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+}
+
+function claimablePort(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(Number(port), "127.0.0.1", () => {
+      const selected = String(server.address().port);
+      server.close(() => resolve(selected));
+    });
+  });
+}
+
+async function resolveBackendPort() {
+  if (process.env.INFLICTION_PORT) return process.env.INFLICTION_PORT;
+  return (await claimablePort(BACKEND_PORT)) || (await claimablePort(0));
+}
+
+// ----------------------------------------------------------- Backend
+function resolveBackendCmd() {
+  // 1) Mitgelieferte .exe (paketerter Build) - liegt in resources/
+  const candidates = [];
+  if (process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, "Infliction-Backend.exe"));
+  }
+  candidates.push(
+    path.join(__dirname, "Infliction-Backend.exe"),
+    path.join(__dirname, "backend", "Infliction-Backend.exe"),
+    path.join(__dirname, "dist", "Infliction-Backend.exe"),
+  );
+  for (const exe of candidates) {
+    try {
+      if (exe && fs.existsSync(exe)) return { cmd: exe, args: [], shell: false };
+    } catch (_) {
+      /* Pfad ungültig - ignorieren */
+    }
+  }
+
+  // 2) Entwicklung: python backend/server.py
+  const serverCandidates = [
+    path.join(__dirname, "..", "backend", "server.py"),
+    path.join(__dirname, "backend", "server.py"),
+  ];
+  const serverPy = serverCandidates.find((candidate) => fs.existsSync(candidate));
+  if (serverPy) {
+    // Kein shell:true: cmd.exe zerlegt einen absoluten Pfad mit Leerzeichen
+    // (z. B. "Default Project") in mehrere Argumente. Direkter Spawn ueber
+    // CreateProcess behandeltden Pfad als ein Argument.
+    return { cmd: "python", args: [serverPy], shell: false };
+  }
+  return null;
+}
+
+function resolveReaRuntime() {
+  const roots = [
+    process.resourcesPath && path.join(process.resourcesPath, "rea_runtime"),
+    path.join(app.getPath("userData"), "rea_runtime"),
+    path.join(__dirname, "vendor", "rea_runtime"),
+  ].filter(Boolean);
+  for (const root of roots) {
+    const node = path.join(root, "node.exe");
+    const entry = path.join(root, "node_modules", "rea-agents", "scripts", "rea.mjs");
+    if (fs.existsSync(node) && fs.existsSync(entry)) return { node, entry };
+  }
+  return null;
+}
+
+function startBackend() {
+  try {
+    fs.mkdirSync(WORKSPACE, { recursive: true });
+  } catch (e) {
+    console.error(`[backend] workspace konnte nicht angelegt werden: ${e.message}`);
+  }
+  const target = resolveBackendCmd();
+  if (!target) {
+    console.error("[backend] weder .exe noch server.py gefunden");
+    return;
+  }
+
+  const env = {
+    ...process.env,
+    INFLICTION_PORT: BACKEND_PORT,
+    INFLICTION_TOKEN: BACKEND_TOKEN,
+    INFLICTION_WORKSPACE: WORKSPACE,
+    PYTHONUTF8: "1",
+  };
+  const reaRuntime = resolveReaRuntime();
+  if (reaRuntime) {
+    env.INFLICTION_REA_NODE = reaRuntime.node;
+    env.INFLICTION_REA_ENTRY = reaRuntime.entry;
+  }
+
+  backendProc = spawn(target.cmd, target.args, {
+    env,
+    cwd: path.dirname(target.args[0] || target.cmd),
+    windowsHide: true,
+    shell: target.shell,
+  });
+
+  console.log(`[backend] starte: ${target.cmd}`);
+  backendProc.stdout?.on("data", (d) => process.stdout.write(`[backend] ${d}`));
+  backendProc.stderr?.on("data", (d) => process.stderr.write(`[backend] ${d}`));
+  backendProc.on("error", (e) => console.error("[backend] spawn error:", e));
+  backendProc.on("exit", (code) => console.log(`[backend] exit ${code}`));
+}
+
+// Externe Links koennen aus Modellantworten stammen. Nur http(s) darf an
+// die Shell gehen - sonst koennen file:// oder benutzerdefinierte Protocols
+// lokale Dateien oder fremde Programme oeffnen.
+function safeExternalUrl(raw) {
+  try {
+    const url = new URL(String(raw || ""));
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.href
+      : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function requestBackendShutdown() {
+  if (!BACKEND_PORT || !BACKEND_TOKEN) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: "127.0.0.1",
+      port: Number(BACKEND_PORT),
+      method: "POST",
+      path: "/api/shutdown",
+      headers: { "X-Infliction-Shutdown": BACKEND_TOKEN },
+    }, (res) => {
+      res.resume();
+      if (res.statusCode === 200) resolve();
+      else reject(new Error(`Backend shutdown returned HTTP ${res.statusCode}`));
+    });
+    req.setTimeout(2000, () => req.destroy(new Error("Backend shutdown timed out")));
+    req.once("error", reject);
+    req.end();
+  });
+}
+
+function openExternalSafe(raw) {
+  const url = safeExternalUrl(raw);
+  if (url) shell.openExternal(url);
+}
+
+// ------------------------------------------------------------- Window
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1500,
+    height: 950,
+    minWidth: 980,
+    minHeight: 600,
+    show: false,
+    backgroundColor: "#07050c",
+    icon: path.join(__dirname, "assets", "infliction.ico"),
+    title: "Infliction",
+    autoHideMenuBar: true,
+    titleBarStyle: "default",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+
+  // Frontend wird vom Backend ausgeliefert (http statt file://),
+  // damit Monacos Web-Workers funktionieren.
+  loadBackend();
+
+  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.on("closed", () => (mainWindow = null));
+
+  // Externe Links nie im Editor öffnen
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalSafe(url);
+    return { action: "deny" };
+  });
+}
+
+function liveMainWindow() {
+  return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+}
+
+async function loadBackend(retry = 0) {
+  if (!liveMainWindow()) return;
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/health`);
+    if (res.ok && res.headers.get("x-infliction-instance") === BACKEND_TOKEN) {
+      // `closed` setzt mainWindow waehrend des awaits auf null.
+      const win = liveMainWindow();
+      if (!win) return;
+      await win.loadURL(BACKEND_URL);
+      return;
+    }
+  } catch (_) {
+    /* noch nicht bereit */
+  }
+  if (retry > 60) {
+    // Ohne erfolgreichen Instanz-Handshake bekommt der Offline-Fallback keine API-Adresse.
+    const win = liveMainWindow();
+    if (!win) return;
+    await win.loadFile(path.join(__dirname, "renderer", "index.html"));
+    return;
+  }
+  setTimeout(() => loadBackend(retry + 1), 400);
+}
+
+// ---------------------------------------------------------- IPC: Dialoge
+ipcMain.handle("dialog:openFolder", async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openDirectory", "createDirectory"],
+    title: "Projektordner öffnen",
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+ipcMain.handle("dialog:openFile", async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openFile"],
+    title: "Datei öffnen",
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+ipcMain.handle("shell:openExternal", (_e, url) => openExternalSafe(url));
+
+// ------------------------------------------------------------ Lifecycle
+if (hasInstanceLock) app.whenReady().then(async () => {
+  BACKEND_PORT = await resolveBackendPort();
+  BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+  if (process.platform === "win32") app.setAppUserModelId("com.infliction.desktop");
+  startBackend();
+  createWindow();
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", (event) => {
+  stopBackendBeforeQuit({
+    app, event, child: backendProc,
+    spawnProcess: spawn,
+    platform: process.platform,
+    gracefulShutdown: requestBackendShutdown,
+  });
+});

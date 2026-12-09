@@ -1,0 +1,42 @@
+; InflictionKernel.inf - Installation als Kernel-Dienst.
+; Die Installation ist optional; der Lab-Mode registriert den Treiber direkt
+; ueber die Service-Control-API. Diese INF dient der manuellen Installation
+; mit `pnputil /add-driver InflictionKernel.inf /install` (Administrator).
+
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%ProviderName%
+CatalogFile=InflictionKernel.cat
+DriverVer=11/21/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[Manufacturer]
+%ProviderName%=Infliction,NTamd64
+
+[Infliction.NTamd64]
+%DeviceName%=Infliction_Install, root\infliction
+
+[Infliction_Install.NT]
+CopyFiles=Infliction_CopyFiles
+
+[Infliction_Install.NT.Services]
+AddService=InflictionKernel,%SPSVCINST_ASSOCSERVICE%,Infliction_Service
+
+[Infliction_CopyFiles]
+InflictionKernel.sys
+
+[Infliction_Service]
+DisplayName=%ServiceName%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\InflictionKernel.sys
+
+[Strings]
+ProviderName="Infliction"
+DeviceName="Infliction Kernel Bridge"
+ServiceName="InflictionKernel"

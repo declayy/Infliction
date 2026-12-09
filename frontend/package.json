@@ -1,0 +1,77 @@
+{
+  "name": "infliction",
+  "productName": "Infliction",
+  "version": "1.0.0",
+  "description": "Infliction - düsterer Code-Editor mit reasoning-fähigem AI-Agenten",
+  "main": "main.js",
+  "author": "Infliction",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "backend": "python backend/server.py",
+    "build:backend": "python ../backend/build_exe.py",
+    "dist": "npm run build:backend && electron-builder --win portable",
+    "dist:dir": "npm run build:backend && electron-builder --win dir"
+  },
+  "devDependencies": {
+    "electron": "^45.3.4",
+    "electron-builder": "^26.18.1",
+    "happy-dom": "^21.0.4"
+  },
+  "dependencies": {
+    "monaco-editor": "^0.52.0"
+  },
+  "build": {
+    "appId": "com.infliction.desktop",
+    "productName": "Infliction",
+    "artifactName": "infliction.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "backend_shutdown.cjs",
+      "preload.js",
+      "package.json",
+      "assets/**/*",
+      "renderer/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/dist/Infliction-Backend.exe",
+        "to": "Infliction-Backend.exe"
+      },
+      {
+        "from": "../backend/dist/Infliction-DAP-Python.exe",
+        "to": "Infliction-DAP-Python.exe"
+      },
+      {
+        "from": "../backend/dist/THIRD_PARTY_NOTICES.txt",
+        "to": "THIRD_PARTY_NOTICES.txt"
+      },
+      {
+        "from": "../backend/dist/third_party_licenses",
+        "to": "third_party_licenses"
+      }
+    ],
+    "win": {
+      "icon": "assets/infliction.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "infliction.${ext}"
+    },
+    "portable": {
+      "artifactName": "infliction.${ext}",
+      "unpackDirName": false
+    },
+    "compression": "normal",
+    "asar": true
+  }
+}

@@ -1,0 +1,4 @@
+jsonschema[format-nongpl]==4.26.0
+ecma-regex[regex]==0.1.0
+regex==2026.11.25
+tzdata==2026.6

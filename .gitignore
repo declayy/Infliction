@@ -1,0 +1,45 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# --- Node / Electron ---
+node_modules/
+npm-debug.log*
+frontend/release*/
+frontend/dist/
+
+# --- Build-Artefakte / gepackte Binaries ---
+build/
+dist/
+.infliction-build*/
+*.pkg
+*.asar
+*.pyz
+*.msi
+*.exe
+
+# --- Drittanbieter-Binaries (zusammen > 90 MB, gehoeren in Release-Assets) ---
+backend/vendor/re_tools/
+
+# --- Laufzeit-Zustand, Caches, Scratch ---
+.infliction/
+backend/.infliction/
+.superpowers/
+work/
+data/
+%TEMP%/
+.aider.tags.cache.v4/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+.env
+
+# --- Sonstiges ---
+b
+Thumbs.db
+.DS_Store

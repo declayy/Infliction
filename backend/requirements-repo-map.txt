@@ -1,0 +1,21 @@
+aider-chat @ git+https://github.com/Aider-AI/aider.git@5dc9490bb35f9729ef2c95d00a19ccd30c26339c
+pyan3==2.9.0
+lizard==1.26.1
+Jinja2==3.1.6
+MarkupSafe==3.0.3
+diskcache==5.6.3
+grep-ast==0.9.0
+networkx==3.4.2
+pygments==2.19.2
+tqdm==4.67.1
+rich==14.3.3
+tree-sitter==0.25.2
+tree-sitter-language-pack==0.13.0
+tree-sitter-c-sharp==0.23.1
+tree-sitter-embedded-template==0.25.0
+tree-sitter-yaml==0.7.2
+pathspec==1.0.4
+scipy>=1.16.1,<1.18
+numpy>=2.3,<2.5
+markdown-it-py==4.0.0
+mdurl==0.1.2

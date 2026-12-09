@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' 'unsafe-inline' 'unsafe-eval' http://127.0.0.1:8377; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;" />
+  <title>Infliction</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="ui-v2.css" />
+</head>
+<body>
+  <div id="wallpaperLayer" aria-hidden="true"></div>
+
+  <!-- ============================ TITLEBAR ============================ -->
+  <header id="titlebar">
+    <div class="brand" aria-label="Infliction">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 28 28"><path d="M14 2 5 8v17h18V8z"/><path d="M14 3v21M8 12h12M10 18h8"/></svg></span>
+      <span class="brand-lockup"><span class="brand-name">INFLICTION</span><span class="brand-caption">MOURNING CODEX · NOCTURNE</span></span>
+    </div>
+    <div class="title-right">
+      <span class="crumb-icon" aria-hidden="true">▰</span>
+      <span id="wsPath" class="ws-path" title="">...</span>
+    </div>
+    <div class="top-spacer"></div>
+    <nav class="menubar" aria-label="Schnellaktionen">
+      <div class="menubar-group" data-toolbar-group="project" aria-label="Projektaktionen">
+        <button class="mnu" data-act="openFolder">Ordner &#9662;</button>
+        <button class="mnu" data-act="newFile">+ Datei</button>
+        <button class="mnu" data-act="newFolder">+ Ordner</button>
+      </div>
+      <div class="menubar-group" data-toolbar-group="editor" aria-label="Dateiaktionen">
+        <button class="mnu" data-act="save">Speichern</button>
+        <button class="mnu danger" data-act="delete">L&ouml;schen</button>
+      </div>
+      <div class="menubar-group" data-toolbar-group="agent" aria-label="Agentaktionen">
+        <button class="mnu" data-act="selfReview" title="Verifizierter Self-Review der aktiven Datei">Self-Review</button>
+        <button class="mnu" id="chatToggle" title="Chat ein-/ausblenden (Strg+L)">Chat</button>
+      </div>
+    </nav>
+    <div class="model-pill" aria-label="Aktives Modell">
+      <span class="online-dot" aria-hidden="true"></span>
+      <button id="chatModel" type="button" title="Modell wechseln">Qwythos Mythos v2 · MTP Q6</button>
+    </div>
+    <div class="theme-set" role="group" aria-label="Farbschema">
+      <button class="theme-swatch active" type="button" data-appearance-preset="gothic" aria-label="Noir" title="Noir"></button>
+      <button class="theme-swatch" type="button" data-appearance-preset="blood" aria-label="Ivory" title="Ivory"></button>
+      <button class="theme-swatch" type="button" data-appearance-preset="glacier" aria-label="Cold Silver" title="Cold Silver"></button>
+    </div>
+  </header>
+
+  <div id="shell">
+
+    <!-- ========================== ACTIVITY BAR ========================= -->
+    <aside id="activity">
+      <div class="activity-groups" role="group" aria-label="Arbeitsbereiche">
+        <button class="activity-group active" type="button" data-activity-group="workspace" aria-pressed="true" title="Workspace">
+          <svg viewBox="0 0 24 24"><path d="M3 5h6l2 2h10v12H3z"/></svg><span>Workspace</span>
+        </button>
+        <button class="activity-group" type="button" data-activity-group="agent" aria-pressed="false" title="Agent">
+          <svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M15 14.2c3.4-.4 6.5 1.5 6.5 4.8"/></svg><span>Agent</span>
+        </button>
+        <button class="activity-group" type="button" data-activity-group="review" aria-pressed="false" title="Review">
+          <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Review</span>
+        </button>
+        <button class="activity-group" type="button" data-activity-group="tools" aria-pressed="false" title="Tools">
+          <svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 00-5 5L4 17l3 3 5.5-5.5a4 4 0 005-5l-2.5 2.5-2.5-.5-.5-2.5z"/></svg><span>Tools</span>
+        </button>
+      </div>
+      <div class="activity-panels">
+        <div class="activity-panel-list" data-panel-group="workspace" role="group" aria-label="Workspace-Bereiche">
+          <button class="act active" data-panel="explorer" title="Explorer"><svg viewBox="0 0 24 24"><path d="M3 5h6l2 2h10v12H3z"/></svg><span>Explorer</span></button>
+          <button class="act" data-panel="search" title="Suchen"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>Suchen</span></button>
+          <button class="act" data-panel="git" title="Änderungen"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6H14a4 4 0 014 4v0"/></svg><span>Änderungen</span></button>
+          <button class="act" data-panel="inspect" title="Ergebnis · Diff · Vorschau · Web"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h7M7 17h4"/></svg><span>Ergebnis</span></button>
+        </div>
+        <div class="activity-panel-list" data-panel-group="agent" role="group" aria-label="Agent-Bereiche" hidden>
+          <button class="act" data-panel="agents" title="Agenten · Subagents"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M15 14.2c3.4-.4 6.5 1.5 6.5 4.8"/></svg><span>Agenten</span></button>
+          <button class="act" data-panel="memory" title="Projektgedächtnis"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M17 6v12M7 10h3M14 10h3M7 14h3M14 14h3"/></svg><span>Gedächtnis</span></button>
+          <button class="act" data-panel="plan" title="Plan Mode · Freigabe"><svg viewBox="0 0 24 24"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M14.5 3.5V7H18M9 11h6M9 14.5h6M9 18h4"/></svg><span>Plan</span></button>
+          <button class="act" data-panel="knowledge" title="Wissen & REA"><svg viewBox="0 0 24 24"><path d="M4 4.5h6.5a2.5 2.5 0 012.5 2.5v13a2.5 2.5 0 00-2.5-2.5H4z"/><path d="M20 4.5h-6.5A2.5 2.5 0 0011 7v13a2.5 2.5 0 012.5-2.5H20z"/></svg><span>Wissen</span></button>
+          <button class="act" data-panel="browser" title="Browser (CDP)"><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M2.5 9h19M6 6.5h.01M9 6.5h.01"/></svg><span>Browser</span></button>
+        </div>
+        <div class="activity-panel-list" data-panel-group="review" role="group" aria-label="Review-Bereiche" hidden>
+          <button class="act" data-panel="selfreview" title="Self-Review · verifiziert"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Self-Review</span></button>
+          <button class="act" data-panel="checkpoints" title="Checkpoints · Rewind"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2.3 6.7"/><path d="M4 5v6h6"/><path d="M12 8v4l3 2"/></svg><span>Checkpoints</span></button>
+          <button class="act" data-panel="debug" title="Debug · Run-Log"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="12" rx="5"/><path d="M9 7V4.5M15 7V4.5M4 11h3M17 11h3M4 16h3M17 16h3M10 11v5M14 11v5"/></svg><span>Run-Log</span></button>
+        </div>
+        <div class="activity-panel-list" data-panel-group="tools" role="group" aria-label="Tools-Bereiche" hidden>
+          <button class="act" data-panel="tools" title="Werkzeug-Katalog"><svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 00-5 5L4 17l3 3 5.5-5.5a4 4 0 005-5l-2.5 2.5-2.5-.5-.5-2.5z"/></svg><span>Werkzeuge</span></button>
+          <button class="act" data-panel="mcp" title="MCP · externe Werkzeuge"><svg viewBox="0 0 24 24"><path d="M6 7h12v10H6zM9 7V4M15 7V4M9 17v3M15 17v3M2.5 12H6M18 12h3.5"/></svg><span>MCP</span></button>
+          <button class="act" data-panel="lab" title="Lab (opt-in)"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L5 20h14l-5-11V3"/><path d="M7.5 15h9"/></svg><span>Lab</span></button>
+          <button class="act" data-panel="platform" title="Plattform · Tasks · Automation · Qualität"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Plattform</span></button>
+        </div>
+      </div>
+      <div class="activity-spacer"></div>
+      <button class="act" data-panel="settings" title="Einstellungen">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M18.6 5.4l-2.1 2.1M7.5 16.5l-2.1 2.1"/></svg><span>Einstellungen</span>
+      </button>
+    </aside>
+
+    <!-- ============================ SIDEBAR =========================== -->
+    <aside id="sidebar">
+
+      <!-- Explorer -->
+      <section class="panel active" id="panel-explorer">
+        <div class="panel-head">
+          <span>Explorer</span>
+          <div class="panel-actions">
+            <button title="Neue Datei" data-act="newFile">&#43;</button>
+            <button title="Neuen Ordner" data-act="newFolder">&#8862;</button>
+            <button title="Aktualisieren" data-act="refresh">&#8635;</button>
+          </div>
+        </div>
+        <div id="driveBar" class="drive-bar" title="Laufwerk wechseln"></div>
+        <div id="wsBar" class="ws-bar" title=""></div>
+        <div id="tree" class="tree" tabindex="0"></div>
+        <div id="treeEmpty" class="empty-state hidden">
+          <div class="glyph">&#10013;</div>
+          <p>Kein Projekt ge&ouml;ffnet</p>
+          <button class="ghost-btn" data-act="openFolder">Ordner &ouml;ffnen</button>
+        </div>
+      </section>
+
+      <!-- Suche -->
+      <section class="panel" id="panel-search">
+        <div class="panel-head"><span>Suchen</span></div>
+        <div class="search-box">
+          <input id="grepPattern" type="text" placeholder="Regex suchen..." />
+          <input id="grepGlob" type="text" placeholder="*.py" />
+          <button id="grepRun">Ausf&uuml;hren</button>
+        </div>
+        <div id="grepResults" class="grep-results"></div>
+      </section>
+
+      <!-- Self-Review -->
+      <section class="panel" id="panel-selfreview">
+        <div class="panel-head">
+          <span>Self-Review · verifiziert</span>
+          <div class="panel-actions">
+            <button id="srRefresh" title="Dateien aus Tabs/Explorer aktualisieren">&#8635;</button>
+          </div>
+        </div>
+        <div class="sr-note">Strikt lesend. Ein Lauf pro Datei; ohne Wissensbasis und Websuche. Angezeigt werden nur Befunde mit geprüfter Belegstelle (<code>Datei:Zeile</code>).</div>
+        <div id="srFiles" class="sr-files"></div>
+        <div class="sr-actions">
+          <button id="srRun">Ausgewählte prüfen</button>
+          <button id="srActive">Aktive Datei prüfen</button>
+          <button id="srOwn" title="Eigene Quelldateien prüfen">Eigener Code</button>
+        </div>
+        <div id="srStatus" class="sr-status">Bereit</div>
+        <div id="srResults" class="sr-results"></div>
+      </section>
+
+      <!-- Wissen & REA -->
+      <section class="panel" id="panel-knowledge">
+        <div class="panel-head">
+          <span>Wissen &amp; REA</span>
+          <div class="panel-actions">
+            <button id="kbRefresh" title="Playbooks laden">&#8635;</button>
+          </div>
+        </div>
+        <div class="search-box">
+          <input id="kbQuery" type="text" placeholder="Wissensbasis durchsuchen..." />
+          <button id="kbSearch">Suche</button>
+        </div>
+        <div class="kb-tools">
+          <select id="kbPlaybook" title="Playbook auswählen"></select>
+          <button id="kbLoad">Laden</button>
+        </div>
+        <div id="kbResults" class="kb-results"></div>
+        <div class="kb-project">
+          <div class="kb-project-head">
+            <span>Projektwissen &middot; <span id="projKbCount">0</span> Eintr&auml;ge</span>
+            <button id="projKbList" title="Eigene Eintr&auml;ge laden">Liste</button>
+          </div>
+          <div class="kb-project-search">
+            <input id="projKbQuery" type="text" placeholder="Projektwissen durchsuchen..." />
+            <button id="projKbSearch">Suche</button>
+          </div>
+          <div class="kb-project-add">
+            <input id="projKbTitle" type="text" placeholder="Titel (optional)" />
+            <input id="projKbUrl" type="text" placeholder="URL (optional)" />
+            <textarea id="projKbContent" rows="2" placeholder="Erkenntnis zum Merken..."></textarea>
+            <button id="projKbAdd">Merken</button>
+          </div>
+          <div id="projKbResults" class="kb-project-results">Noch nicht geladen.</div>
+        </div>
+        <div class="kb-rea">
+          <div class="kb-rea-head">REA · Analyse &amp; freigegebene Speicheränderungen</div>
+          <div id="reaState" class="kb-rea-state">Kein Ereignis</div>
+          <div class="rea-controls">
+            <input id="reaTarget" type="text" placeholder="PID oder Prozessname" />
+            <button id="reaProzesse" title="Prozessliste">Prozesse</button>
+            <button id="reaModule" title="Module des Ziels">Module</button>
+            <button id="reaRegionen" title="Speicherregionen">Regionen</button>
+            <button id="reaWorkflow" title="Gefuehrte read-only Triage">Workflow</button>
+            <input id="reaWriteAddress" type="text" placeholder="Schreibadresse, z. B. 0x5000" aria-label="Schreibadresse" />
+            <input id="reaWriteData" type="text" placeholder="Bytes in Hex, z. B. DE AD BE EF" aria-label="Zu schreibende Bytes in Hex" />
+            <button id="reaWrite" title="Bytes in freigegebenen Lab-Prozess schreiben">Schreiben</button>
+          </div>
+          <div id="reaEvents" class="kb-rea-events"></div>
+          <pre id="reaOutput" class="kb-rea-output">Kein REA-Lauf.</pre>
+        </div>
+      </section>
+
+      <!-- Lab (opt-in) -->
+      <section class="panel" id="panel-lab">
+        <div class="panel-head"><span>Lab · opt-in</span></div>
+        <div class="lab-box">
+          <div class="lab-warn">Explizite Session. Jede Mutation wird protokolliert. Kein Bypass, keine Evasion. Schreiben, Debugger, Injection, Kernel, Input und Lua sind getrennte Opt-ins.</div>
+          <input id="labPid" type="text" placeholder="PID" />
+          <input id="labName" type="text" placeholder="Prozessname (optional)" />
+          <label class="lab-check"><input id="labWrite" type="checkbox" /> Schreiben freigeben</label>
+          <label class="lab-check"><input id="labDebug" type="checkbox" /> Debugger freigeben</label>
+          <label class="lab-check"><input id="labInject" type="checkbox" /> Injection freigeben</label>
+          <label class="lab-check"><input id="labKernel" type="checkbox" /> Kernel freigeben</label>
+          <label class="lab-check"><input id="labInput" type="checkbox" /> HID/Input freigeben</label>
+          <label class="lab-check"><input id="labLua" type="checkbox" /> Lua-Ausführung freigeben</label>
+          <label class="lab-check"><input id="labFixture" type="checkbox" checked /> Eigene Fixture</label>
+          <button id="labOpen">Session &ouml;ffnen</button>
+          <div id="labToken" class="lab-token">Keine Session</div>
+        </div>
+        <div class="lab-box">
+          <select id="labAction">
+            <optgroup label="Lesen / Schreiben">
+              <option value="read">read</option>
+              <option value="read_typed">read_typed</option>
+              <option value="write">write</option>
+              <option value="patch">patch</option>
+              <option value="alloc">alloc</option>
+              <option value="free">free</option>
+              <option value="protect">protect</option>
+              <option value="freeze">freeze</option>
+              <option value="unfreeze">unfreeze</option>
+            </optgroup>
+            <optgroup label="Injection">
+              <option value="inject">inject (DLL)</option>
+              <option value="inject_shellcode">inject_shellcode</option>
+            </optgroup>
+            <optgroup label="Debugger">
+              <option value="debug_attach">debug_attach</option>
+              <option value="debug_detach">debug_detach</option>
+              <option value="debug_start">debug_start</option>
+              <option value="debug_stop">debug_stop</option>
+              <option value="debug_events">debug_events</option>
+              <option value="breakpoint">breakpoint</option>
+              <option value="clear_breakpoint">clear_breakpoint</option>
+            </optgroup>
+            <optgroup label="Assembler / Lua / Script">
+              <option value="asm">asm</option>
+              <option value="assemble_write">assemble_write</option>
+              <option value="disasm">disasm</option>
+              <option value="jmp">jmp</option>
+              <option value="nop">nop</option>
+              <option value="script">script</option>
+              <option value="lua">lua</option>
+              <option value="lua_run">lua_run</option>
+            </optgroup>
+            <optgroup label="Kernel / HID">
+              <option value="kernel_status">kernel_status</option>
+              <option value="kernel_load">kernel_load</option>
+              <option value="kernel_unload">kernel_unload</option>
+              <option value="kernel_read">kernel_read</option>
+              <option value="kernel_write">kernel_write</option>
+              <option value="kernel_alloc">kernel_alloc</option>
+              <option value="kernel_physical_read">kernel_physical_read</option>
+              <option value="hid_devices">hid_devices</option>
+              <option value="hid_emulate">hid_emulate</option>
+            </optgroup>
+            <optgroup label="Scans / Pointer">
+              <option value="scan_first">scan_first</option>
+              <option value="scan_next">scan_next</option>
+              <option value="scan_aob">scan_aob</option>
+              <option value="pointer_map">pointer_map</option>
+              <option value="resolve_chain">resolve_chain</option>
+              <option value="scan_sessions">scan_sessions</option>
+              <option value="scan_snapshot">scan_snapshot</option>
+            </optgroup>
+            <optgroup label="Notes / Export">
+              <option value="note">note</option>
+              <option value="notes">notes</option>
+              <option value="notes_search">notes_search</option>
+              <option value="notes_delete">notes_delete</option>
+              <option value="notes_clear">notes_clear</option>
+              <option value="notes_markdown">notes_markdown</option>
+              <option value="notes_stats">notes_stats</option>
+              <option value="export">export</option>
+              <option value="capabilities">capabilities</option>
+            </optgroup>
+          </select>
+          <input id="labAddress" type="text" placeholder="Adresse 0x..." />
+          <input id="labSize" type="text" placeholder="Gr&ouml;&szlig;e / Slot / Limit" />
+          <input id="labData" type="text" placeholder="Hex-Daten / Quelle / Text" />
+          <input id="labDll" type="text" placeholder="DLL-Pfad (inject)" />
+          <input id="labShellcode" type="text" placeholder="Shellcode Hex (inject_shellcode)" />
+          <input id="labOffsets" type="text" placeholder="Pointer-Offsets, z.B. 0x10,0x28" />
+          <input id="labModule" type="text" placeholder="Modul (base) oder value_type" />
+          <input id="labQuery" type="text" placeholder="Notes-Suche / HID-Aktion" />
+          <input id="labParams" type="text" placeholder='JSON-Parameter, z.B. {"dx":10,"dy":0}' />
+          <button id="labRun">Ausf&uuml;hren</button>
+        </div>
+        <div id="labOutput" class="lab-output">Keine Aktion</div>
+        <div id="labEvents" class="lab-events"></div>
+      </section>
+
+      <!-- Browser (CDP) -->
+      <section class="panel" id="panel-browser">
+        <div class="panel-head"><span>Browser &middot; CDP</span></div>
+        <div class="browser-box">
+          <input id="browserUrl" type="text" placeholder="URL (navigate)" />
+          <button id="browserNew" type="button">Neuer Tab</button>
+          <select id="browserAction" title="Browser-Aktion">
+            <option value="profile">profile</option>
+            <option value="list_tabs">list_tabs</option>
+            <option value="search">search</option>
+            <option value="read_posts">read_posts</option>
+            <option value="next_page">next_page</option>
+            <option value="navigate">navigate</option>
+            <option value="snapshot">snapshot</option>
+            <option value="extract_text">extract_text</option>
+            <option value="get_links">get_links</option>
+            <option value="get_title">get_title</option>
+            <option value="click">click</option>
+            <option value="forms">forms</option>
+            <option value="fill">fill</option>
+            <option value="type_text">type_text</option>
+            <option value="press">press</option>
+            <option value="wait_for">wait_for</option>
+            <option value="scroll">scroll</option>
+            <option value="back">back</option>
+            <option value="forward">forward</option>
+            <option value="new_tab">new_tab</option>
+            <option value="activate_tab">activate_tab</option>
+            <option value="wait">wait</option>
+            <option value="console">console</option>
+            <option value="network">network</option>
+            <option value="screenshot">screenshot</option>
+            <option value="close_tab">close_tab</option>
+            <option value="stop">stop</option>
+          </select>
+          <input id="browserSelector" type="text" placeholder="CSS-Selector / Suchfeld / Tab-ID / URL" />
+          <input id="browserValue" type="text" placeholder="Text f&uuml;r fill / type_text / search / Taste f&uuml;r press / scroll" />
+          <button id="browserRun" type="button">Ausf&uuml;hren</button>
+          <div id="browserStatus" class="browser-status">Bereit</div>
+        </div>
+        <div id="browserOutput" class="browser-output">Keine Aktion</div>
+      </section>
+
+      <!-- Agenten / Subagents -->
+      <section class="panel" id="panel-agents">
+        <div class="panel-head">
+          <span>Agenten &middot; Subagents</span>
+          <div class="panel-actions"><button id="agentsRefresh" title="Rollen und Verlauf laden">&#8635;</button></div>
+        </div>
+        <div class="parity-note">Isolierte Läufe mit eigener Tool-Whitelist. Nur die Zusammenfassung gelangt in den Hauptkontext; keine Rekursion.</div>
+        <div id="agentsStatus" class="parity-status">Bereit</div>
+        <div id="agentRoles" class="parity-list"></div>
+        <div class="parity-subhead">Letzte Läufe</div>
+        <div id="agentHistory" class="parity-list parity-grow"></div>
+      </section>
+
+      <!-- Checkpoints / Rewind -->
+      <section class="panel" id="panel-checkpoints">
+        <div class="panel-head">
+          <span>Checkpoints &middot; Rewind</span>
+          <div class="panel-actions"><button id="cpRefresh" title="Checkpoints laden">&#8635;</button></div>
+        </div>
+        <div class="parity-note">Vor jeder Dateiänderung wird der alte Inhalt mit SHA-256 gesichert. Rewind stellt ihn explizit wieder her.</div>
+        <div class="parity-actions">
+          <input id="cpFilter" type="text" placeholder="Pfad filtern..." />
+          <button id="cpSnapshot" type="button">Aktive Datei sichern</button>
+        </div>
+        <div id="cpList" class="parity-list parity-grow"></div>
+        <div id="cpStatus" class="parity-status">Bereit</div>
+      </section>
+
+      <!-- Projektgedächtnis -->
+      <section class="panel" id="panel-memory">
+        <div class="panel-head">
+          <span>Projektged&auml;chtnis</span>
+          <div class="panel-actions"><button id="memoryRefresh" title="Gedächtnis laden">&#8635;</button></div>
+        </div>
+        <div class="parity-note">Persistente Projektanweisungen in <code>.infliction/memory.md</code>. Der Inhalt wird bei jedem Lauf als Systemkontext geladen.</div>
+        <textarea id="memoryText" class="parity-textarea" spellcheck="false" placeholder="Noch keine Projektanweisungen."></textarea>
+        <div class="parity-actions">
+          <button id="memorySave" type="button">Speichern</button>
+          <button id="memoryAppend" type="button">Als Eintrag anfügen</button>
+        </div>
+        <div id="memoryStatus" class="parity-status">Bereit</div>
+      </section>
+
+      <!-- MCP -->
+      <section class="panel" id="panel-mcp">
+        <div class="panel-head">
+          <span>MCP &middot; Werkzeuge</span>
+          <div class="panel-actions"><button id="mcpRefresh" title="MCP-Status laden">&#8635;</button></div>
+        </div>
+        <div class="parity-note">MCP-Werkzeuge aus <code>.infliction/mcp.json</code> und integrierte REA-Analyse. Schreibschutz gilt nur bei <code>read_only: true</code>; Freigaben richten sich nach der Serverkonfiguration.</div>
+        <div id="mcpStatus" class="parity-status">Bereit</div>
+        <div id="mcpServers" class="parity-list"></div>
+        <div class="parity-actions">
+          <input id="mcpTool" type="text" placeholder="mcp__server__tool" />
+          <button id="mcpApprove" type="button">Freigeben</button>
+        </div>
+        <div id="mcpApproved" class="parity-list parity-grow"></div>
+        <div class="parity-note mcp-events-label">MCP-Ereignisse</div>
+        <div id="mcpEvents" class="parity-list mcp-events" aria-live="polite"></div>
+      </section>
+
+      <!-- Werkzeug-Katalog -->
+      <section class="panel" id="panel-tools">
+        <div class="panel-head">
+          <span>Werkzeuge &middot; Katalog</span>
+          <div class="panel-actions"><button id="toolsRefresh" title="Katalog neu laden">&#8635;</button></div>
+        </div>
+        <div class="parity-note">Alle Agent-Werkzeuge mit Gruppe und Sicherheitsflag. Der Chat öffnet dieses Panel über <code>/tools</code> oder die Frage „Welche Tools hast du?".</div>
+        <input id="toolsFilter" class="parity-filter" type="text" placeholder="Name oder Beschreibung filtern" />
+        <div id="toolsStatus" class="parity-status">Bereit</div>
+        <div id="toolsList" class="parity-list parity-grow"></div>
+      </section>
+
+      <!-- Debug: persistentes Run-Log -->
+      <section class="panel" id="panel-debug">
+        <div class="panel-head">
+          <span>Debug &middot; Run-Log</span>
+          <div class="panel-actions">
+            <button id="debugRefresh" title="Run-Log neu laden">&#8635;</button>
+            <button id="debugExport" title="Run-Log als JSON exportieren">&#8681;</button>
+            <button id="debugClear" title="Run-Log dieses Projekts loeschen">&#10005;</button>
+          </div>
+        </div>
+        <div class="parity-note">Gedanken, Antworten, Pruefungen, Entscheidungen und Werkzeuge des letzten Lauf&shy;s. Verschluesselt gespeichert, auch nach Neustart nachvollziehbar.</div>
+        <div class="parity-actions">
+          <input id="debugFilter" type="text" placeholder="Run-ID, Kategorie oder Text filtern" />
+        </div>
+        <div id="debugStatus" class="parity-status">Bereit</div>
+        <div id="debugList" class="parity-list parity-grow"></div>
+      </section>
+
+      <!-- Plan Mode -->
+      <section class="panel" id="panel-plan">
+        <div class="panel-head">
+          <span>Plan Mode</span>
+          <div class="panel-actions"><button id="planRefresh" title="Planstatus laden">&#8635;</button></div>
+        </div>
+        <div class="parity-note">Im Planmodus sind nur Lese- und Planungswerkzeuge erlaubt. Freigabe ausschließlich hier — der Agent kann sich nicht selbst freigeben.</div>
+        <div id="planState" class="parity-status">Bereit</div>
+        <textarea id="planText" class="parity-textarea" spellcheck="false" placeholder="Plan des Agenten..."></textarea>
+        <div class="parity-actions">
+          <button id="planActivate" type="button">Aktivieren</button>
+          <button id="planSubmit" type="button">Einreichen</button>
+          <button id="planApprove" type="button">Freigeben</button>
+          <button id="planCancel" type="button">Abbrechen</button>
+        </div>
+      </section>
+
+      <!-- Änderungen -->
+      <section class="panel" id="panel-git">
+        <div class="panel-head"><span>&Auml;nderungen</span></div>
+        <div id="dirtyList" class="dirty-list"></div>
+        <div class="git-note">
+          <span class="dot"></span> Ungespeicherte Dateien
+        </div>
+      </section>
+
+      <!-- Plattform: Task-Queue, Automation, Plugins, Profile, Kosten -->
+      <section class="panel" id="panel-platform">
+        <div class="panel-head"><span>Plattform</span></div>
+        <div class="settings">
+          <button id="btnPlatformReload" type="button">Zustand neu laden</button>
+          <div class="git-note">Tasks, Scheduler, Plugins, Profile, Workflows, Kosten und Qualität
+            werden über die Agent-Werkzeuge verwaltet; dieses Panel zeigt den persistierten Zustand.</div>
+          <div id="workerMemoryStatus" class="git-note">Worker-RAM: noch keine Messung.</div>
+          <pre id="platformOutput" class="browser-output" style="max-height:60vh;overflow:auto"></pre>
+        </div>
+      </section>
+
+      <!-- Ergebnisansicht: Diff, Vorschau, Web-Fundstellen, Tastenkürzel -->
+      <section class="panel" id="panel-inspect">
+        <div class="panel-head"><span id="inspectTitle">Ergebnis</span></div>
+        <div class="settings">
+          <pre id="inspectBody" class="browser-output" style="max-height:70vh;overflow:auto;white-space:pre-wrap">Noch kein Inhalt.</pre>
+        </div>
+      </section>
+
+      <!-- Einstellungen -->
+      <section class="panel" id="panel-settings">
+        <div class="panel-head"><span>Einstellungen</span></div>
+        <div class="settings">
+          <label>Modell
+            <select id="setModel"></select>
+          </label>
+          <label>Ollama-Modell im Speicher halten
+            <select id="setKeepAlive">
+              <option value="5m">5 Minuten · VRAM schneller freigeben</option>
+              <option value="10m" selected>10 Minuten · ausgewogen</option>
+              <option value="30m">30 Minuten · lange Agentläufe</option>
+            </select>
+          </label>
+          <div class="local-model-settings" id="pythonEnvironmentSettings">
+            <h3>Python-Umgebungen</h3>
+            <p class="provider-help">Virtuelle Umgebungen dieses Workspace verwalten. Der Agent kann eine Umgebung mit `venv_path` in Shell- und Prozessbefehlen nutzen.</p>
+            <label>Pfad im Workspace <input id="environmentPath" type="text" value=".venv" maxlength="1000" /></label>
+            <div class="provider-actions">
+              <button id="environmentCreate" type="button">Umgebung erstellen</button>
+              <button id="environmentRefresh" type="button">Aktualisieren</button>
+            </div>
+            <div id="environmentList" class="provider-list provider-empty">Umgebungen werden geladen …</div>
+            <pre id="environmentDetails" class="environment-details" hidden></pre>
+          </div>
+          <div class="local-model-settings">
+            <h3>Eigene lokale Modelle</h3>
+            <p class="provider-help">Nur nach deiner ausdruecklichen Bestaetigung erscheinen sie im Chatmodell-Menue. Pruefe die Modellherkunft selbst; Werkzeugaufrufe bleiben standardmaessig deaktiviert.</p>
+            <label>Installiertes Ollama-Modell
+              <select id="localModelSelect"><option value="">Modelle laden...</option></select>
+            </label>
+            <label>Anzeigename <input id="localModelLabel" type="text" maxlength="100" /></label>
+            <label class="row"><input id="localModelConfirm" type="checkbox" /><span>Ich bestaetige, dass dieses Modell uncensored ist</span></label>
+            <label class="row"><input id="localModelTools" type="checkbox" /><span>Werkzeugaufrufe erlauben</span></label>
+            <div class="provider-actions">
+              <button id="localModelApprove" type="button">Modell freigeben</button>
+              <button id="localModelRefresh" type="button">Modelle aktualisieren</button>
+            </div>
+            <div id="localModelList" class="provider-list"></div>
+          </div>
+          <div class="local-model-settings">
+            <h3>llama.cpp · lokale GGUF-Runtime</h3>
+            <p class="provider-help">Startet llama-server ausschließlich an 127.0.0.1. Die GGUF-Datei wird vor dem Start geprüft. llama.cpp passt GPU-Layer und Kontext an den freien Gerätespeicher an; die VRAM-Reserve bleibt für Desktop und andere Programme frei.</p>
+            <label>llama-server-Datei <input id="llamaServerPath" type="text" value="E:\Models\llama.cpp\b12801\llama-server.exe" /></label>
+            <label>GGUF-Modell <input id="llamaModelPath" type="text" value="E:\Models\Qwythos-9B-v2\Qwythos-9B-v2-MTP-Q6_K.gguf" /></label>
+            <label>Vision-Projektor (optional) <input id="llamaMmprojPath" type="text" value="E:\Models\Qwythos-9B-v2\mmproj-Qwythos-9B-v2-BF16.gguf" /></label>
+            <label>Kontextgröße <input id="llamaContext" type="number" min="256" max="1048576" value="8192" /></label>
+            <label>CPU-Threads <input id="llamaThreads" type="number" min="1" max="256" placeholder="Automatisch" /></label>
+            <label>GPU-Layer <input id="llamaGpuLayers" type="text" value="auto" placeholder="auto, all oder 0–1024" /></label>
+            <label>VRAM-Reserve für andere Programme (MiB) <input id="llamaGpuFitTarget" type="number" min="256" max="32768" step="256" value="1024" /></label>
+            <label>Fit-Mindestkontext (Tokens) <input id="llamaFitContextMin" type="number" min="256" max="1048576" step="256" value="4096" /></label>
+            <label>Flash Attention <select id="llamaFlashAttention"><option value="auto">Automatisch</option><option value="on">Ein</option><option value="off">Aus</option></select></label>
+            <label>KV-Cache K <select id="llamaCacheTypeK"><option value="f16">F16 · Standard</option><option value="q8_0">Q8_0 · halber Speicherbedarf</option><option value="q4_0">Q4_0 · Viertel Speicherbedarf</option><option value="bf16">BF16</option><option value="f32">F32</option><option value="f8_e4m3">F8 E4M3</option><option value="q4_1">Q4_1</option><option value="iq4_nl">IQ4_NL</option><option value="q5_0">Q5_0</option><option value="q5_1">Q5_1</option></select></label>
+            <label>KV-Cache V <select id="llamaCacheTypeV"><option value="f16">F16 · Standard</option><option value="q8_0">Q8_0 · halber Speicherbedarf</option><option value="q4_0">Q4_0 · Viertel Speicherbedarf</option><option value="bf16">BF16</option><option value="f32">F32</option><option value="f8_e4m3">F8 E4M3</option><option value="q4_1">Q4_1</option><option value="iq4_nl">IQ4_NL</option><option value="q5_0">Q5_0</option><option value="q5_1">Q5_1</option></select></label>
+            <p class="provider-help">KV-Cache-Quantisierung reduziert VRAM-Bedarf bei langen Kontexten. Q8_0 erhält die Qualität meist sehr gut; Q4_0 spart mehr Speicher und kann die Ausgabe stärker beeinflussen. Quantisierte Caches benötigen eine passende Flash-Attention-Unterstützung im installierten llama.cpp-Build.</p>
+            <label class="row"><input type="checkbox" id="llamaCachePrompt" checked /><span>Prompt-Cache aktivieren</span></label>
+            <label>Prefix-Cache Mindestblock (Tokens) <input id="llamaCacheReuse" type="number" min="0" max="4096" step="32" value="0" /></label>
+            <p class="provider-help">Prompt-Cache ist standardmäßig aktiv. Prefix-Reuse ist standardmäßig aus (0) und versucht erst ab der eingestellten Blockgröße gemeinsame Prompt-Präfixe wiederzuverwenden. Er benötigt den Prompt-Cache.</p>
+            <label class="row"><input type="checkbox" id="llamaUncensoredConfirm" /><span>Ich bestätige, dass ich dieses lokale Modell freigebe</span></label>
+            <label class="row"><input type="checkbox" id="llamaToolCalling" /><span>Werkzeugaufrufe für diese Instanz erlauben</span></label>
+            <div class="provider-actions">
+              <button id="llamaStart" type="button">llama-server starten</button>
+              <button id="llamaStop" type="button">Runtime beenden</button>
+              <button id="llamaRefresh" type="button">Status aktualisieren</button>
+            </div>
+            <div class="provider-help" id="llamaRuntimeStatus">Status wird geprüft …</div>
+          </div>
+          <label class="row">
+            <input type="checkbox" id="setThink" />
+            <span>Reasoning (automatisch/an/aus)</span>
+          </label>
+          <label>Thinking-Tiefe
+            <select id="setThinkDepth">
+              <option value="auto">Sparsam (wie bisher)</option>
+              <option value="normal">Normal – denkt bei Aufgaben mit (Standard)</option>
+              <option value="extended">Extended – länger und gründlicher</option>
+            </select>
+          </label>
+          <label class="row">
+            <input type="checkbox" id="setReflect" checked />
+            <span>Reflection</span>
+          </label>
+          <label class="row">
+            <input type="checkbox" id="setSecondReviewer" />
+            <span>Zweitmodell-Prüfung (langsamer)</span>
+          </label>
+          <label class="row">
+            <input type="checkbox" id="setOfflineInference" />
+            <span>Nur lokale Modelle für Chatantworten</span>
+          </label>
+          <label>Temperature
+            <input type="range" id="setTemp" min="0" max="1.5" step="0.1" value="0.6" />
+            <span id="tempVal" class="val">0.6</span>
+          </label>
+          <label>Top-P
+            <input type="range" id="setTopP" min="0" max="1" step="0.01" value="0.9" />
+            <span id="topPVal" class="val">0.90</span>
+          </label>
+          <label>Top-K (lokale Modelle)
+            <input type="number" id="setTopK" min="1" max="1000" step="1" value="40" />
+          </label>
+          <label>Seed (leer = zufällig)
+            <input type="number" id="setSeed" min="0" max="2147483647" step="1" placeholder="Zufällig" />
+          </label>
+          <label>Context
+            <select id="setCtx">
+              <option value="16384">16k</option>
+              <option value="32768" selected>32k</option>
+            </select>
+          </label>
+          <div class="ollama-status" id="ollamaStatus">
+            <span class="dot"></span> <span id="ollamaText">Pr&uuml;fe Ollama...</span>
+          </div>
+          <div class="provider-settings">
+            <h3>API-Provider &amp; Fallback</h3>
+            <p class="provider-help">Aktivierte Provider werden bei Limits oder Ausf&auml;llen nur verwendet, wenn sie die ben&ouml;tigten Werkzeugaufrufe unterst&uuml;tzen. Venice Uncensored ist Chat-only und wird nicht f&uuml;r Dateiaktionen als Fallback genutzt. API-Schl&uuml;ssel bleiben im Vault verschl&uuml;sselt.</p>
+            <label>Vorlage
+              <select id="providerPreset">
+                <option value="openrouter">OpenRouter · Venice Uncensored (kostenlos, Chat)</option>
+              </select>
+            </label>
+            <label>Name <input id="providerName" type="text" value="OpenRouter" /></label>
+            <label>ID <input id="providerId" type="text" value="openrouter" /></label>
+            <label>API-Basis-URL <input id="providerUrl" type="url" value="https://openrouter.ai/api/v1" /></label>
+            <label>Modell-ID <input id="providerModel" list="providerModelOptions" type="text" value="cognitivecomputations/dolphin-mistral-24b-venice-edition:free" /></label>
+            <label>Kontextfenster (Tokens, optional) <input id="providerContextWindow" type="number" min="256" max="1048576" step="1" placeholder="Unbekannt lassen, wenn nicht belegt" /></label>
+            <p class="provider-help">Trage hier die dokumentierte Kontextgrenze dieses konkreten Modells ein. Sie wird für Kontextkürzung und Ausgabereserve verwendet; unbekannte Limits werden nicht geraten.</p>
+            <label>API-Schl&uuml;ssel <input id="providerKey" type="password" autocomplete="off" placeholder="Schl&uuml;ssel eingeben" /></label>
+            <div class="provider-actions">
+              <button id="providerSave" type="button">Provider speichern</button>
+              <button id="providerFetchModels" type="button">Modelle laden</button>
+            </div>
+            <datalist id="providerModelOptions"></datalist>
+            <div id="providerList" class="provider-list"></div>
+            <p class="provider-help">Die Vorlage nutzt Venice Uncensored als kostenloses Chatmodell. Es unterstützt keine Werkzeugaufrufe; Aufgaben mit Dateiänderungen laufen über das werkzeugfähige lokale Modell. Kostenlose Tarife und Limits können sich ändern.</p>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- ============================= EDITOR =========================== -->
+    <main id="editorArea">
+      <div class="tabs-row">
+        <div id="tabs" class="tabs" role="tablist" aria-label="Geöffnete Dateien"></div>
+        <button id="tabSelfReview" class="tab-self-review" type="button" title="Verifizierten Self-Review der aktiven Datei starten">Self-Review</button>
+      </div>
+      <div id="editorHost">
+        <div id="welcome" class="welcome">
+          <div class="w-mark" aria-hidden="true"><svg viewBox="0 0 28 28"><path d="M14 2 5 8v17h18V8z"/><path d="M14 3v21M8 12h12M10 18h8"/></svg></div>
+          <p class="welcome-kicker">GOTHIC CODE WORKSPACE</p>
+          <h1>INFLICTION</h1>
+          <p class="tag">Was auch immer du baust &ndash; hier zerst&ouml;ren wir es richtig.</p>
+          <div class="shortcuts">
+            <div><kbd>Strg</kbd>+<kbd>S</kbd> <span>Speichern</span></div>
+            <div><kbd>Strg</kbd>+<kbd>P</kbd> <span>Datei suchen</span></div>
+            <div><kbd>Strg</kbd>+<kbd>B</kbd> <span>Sidebar</span></div>
+            <div><kbd>Strg</kbd>+<kbd>L</kbd> <span>Chat ein-/ausblenden</span></div>
+            <div><kbd>Strg</kbd>+<kbd>Enter</kbd> <span>Nachricht senden</span></div>
+          </div>
+          <button class="ghost-btn" data-act="openFolder">Projekt &ouml;ffnen</button>
+        </div>
+        <div id="editor" class="hidden"></div>
+      </div>
+      <div id="statusbar">
+        <span class="sb-left" id="sbBranch">&#10013; main</span>
+        <span class="sb-left" id="sbMsg"></span>
+        <span class="sb-spacer"></span>
+        <span class="sb-item" id="sbPos">Zeile 1, Spalte 1</span>
+        <span class="sb-item" id="sbLang">Plain Text</span>
+        <span class="sb-item" id="sbEnc">UTF-8</span>
+        <span class="sb-item" id="sbCtx" title="Kontextauslastung des letzten Modelllaufs">Kontext &ndash;</span>
+        <span class="sb-item" id="sbLive" title="Live-Synchronisierung von Explorer und Dateien">Live &ndash;</span>
+        <span class="sb-item agent-state" id="sbAgent">Agent bereit</span>
+      </div>
+    </main>
+
+    <!-- ============================== CHAT ============================ -->
+    <aside id="chatPanel">
+      <div class="chat-head">
+        <div class="chat-title">
+          <span class="pulse"></span>
+          <span>Agent</span>
+        </div>
+        <div class="chat-actions">
+          <button id="chatClear" title="Verlauf l&ouml;schen">&#10006;</button>
+        </div>
+      </div>
+
+      <!-- Projekt-/Chatverlauf-Auswahl -->
+      <div class="project-bar">
+        <button id="projectCurrent" class="project-current" title="Projekt wechseln">
+          <span class="proj-dot"></span>
+          <span id="projectName">Kein Projekt</span>
+          <span class="caret">&#9662;</span>
+        </button>
+        <button id="projectNew" class="proj-btn" title="Neues Projekt">&#43;</button>
+        <button id="projectRenameBtn" class="proj-btn" title="Umbenennen">&#9998;</button>
+        <button id="projectDeleteBtn" class="proj-btn danger" title="Projekt l&ouml;schen">&#128465;</button>
+      </div>
+      <div id="projectList" class="project-list hidden"></div>
+
+      <div id="messages" class="messages">
+        <div class="msg assistant">
+          <div class="avatar">&#10013;</div>
+          <div class="bubble">
+            Ich bin <b>Infliction</b>. Ich lese und schreibe deine Dateien,
+            recherchiere im Web und reflektiere meine eigene Arbeit, bevor ich
+            antworte.<br /><br />
+            Was sollen wir zerst&ouml;ren?
+          </div>
+        </div>
+      </div>
+
+      <!-- Live-Trace -->
+      <div id="trace" class="trace hidden">
+        <div class="trace-head">
+          <span class="th-left">
+            <span>&#10022;</span>
+            <span id="tracePhase">Bereit</span>
+          </span>
+          <button id="traceToggle" title="Ein-/Ausklappen">&#9662;</button>
+        </div>
+        <div id="traceBody" class="trace-body"></div>
+      </div>
+
+      <div class="composer">
+        <div id="imageAttachment" class="image-attachment hidden">
+          <img id="imagePreview" alt="Bildvorschau" />
+          <span id="imageName"></span>
+          <button id="imageRemove" type="button" title="Bild entfernen">×</button>
+        </div>
+        <input id="imagePicker" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+        <div id="slashMenu" class="slash-menu hidden" role="listbox" aria-label="Befehle"></div>
+        <details class="schema-control">
+          <summary>JSON-Schema-Ausgabe</summary>
+          <p>Optionale lokale Ausgabevorgabe. In diesem Modus sind Werkzeugaufrufe aus.</p>
+          <textarea id="outputSchema" rows="5" spellcheck="false" aria-label="JSON-Schema"
+            placeholder='{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}'></textarea>
+        </details>
+        <textarea id="input" rows="3"
+          placeholder="Was soll passieren? (Strg+Enter senden)"></textarea>
+        <div id="uiNotes" class="ui-notes" aria-live="polite"></div>
+        <div class="composer-bar">
+          <button id="btnShowTrace" type="button" title="Trace erneut öffnen">Trace</button>
+          <button id="btnAttachImage" type="button" title="Bild anhängen">Bild</button>
+          <button id="btnThink" class="chip on auto" title="Reasoning automatisch">brain</button>
+          <button id="btnReflect" class="chip on" title="Reflection an/aus">reflect</button>
+          <span class="composer-spacer"></span>
+          <button id="btnStop" class="stop hidden" title="Abbrechen">&#9632;</button>
+          <button id="btnSend" title="Senden">Senden &#10148;</button>
+        </div>
+      </div>
+    </aside>
+
+    <aside id="designPanel" class="design-panel" aria-label="Design Studio" hidden>
+      <header class="studio-head">
+        <span class="studio-icon" aria-hidden="true">†</span>
+        <div><div class="studio-title">NOCTURNE STUDIO</div><div class="studio-sub">MOURNING CODEX · YOUR CANVAS</div></div>
+        <button id="designPanelClose" class="icon-btn" type="button" aria-label="Design Studio schließen" title="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+      </header>
+      <div class="studio-scroll" id="appearanceEditor">
+        <nav class="studio-tabs" aria-label="Designbereiche">
+          <button class="studio-tab active" type="button" data-design-scroll="brandSection" aria-pressed="true">Brand</button>
+          <button class="studio-tab" type="button" data-design-scroll="paletteSection" aria-pressed="false">Farben</button>
+          <button class="studio-tab" type="button" data-design-scroll="surfaceSection" aria-pressed="false">Flächen</button>
+          <button class="studio-tab" type="button" data-design-scroll="effectsSection" aria-pressed="false">Effekte</button>
+        </nav>
+        <section class="studio-section" id="brandSection">
+          <div class="studio-section-head"><strong>Atmosphäre</strong><span>6 Looks</span></div>
+          <div class="studio-presets">
+            <button class="studio-preset active" type="button" data-appearance-preset="gothic"><span class="preset-copy"><strong>Noir Siren</strong><small>Monochrom · Nebel</small><i><b></b><b></b><b></b></i></span></button>
+            <button class="studio-preset" type="button" data-appearance-preset="blood"><span class="preset-copy"><strong>Black Widow</strong><small>Karmin · Glut</small><i><b></b><b></b><b></b></i></span></button>
+            <button class="studio-preset" type="button" data-appearance-preset="glacier"><span class="preset-copy"><strong>Ivory Veil</strong><small>Silber · Frost</small><i><b></b><b></b><b></b></i></span></button>
+            <button class="studio-preset" type="button" data-appearance-preset="monochrome"><span class="preset-copy"><strong>Black Chapel</strong><small>Asche · Stein</small><i><b></b><b></b><b></b></i></span></button>
+            <button class="studio-preset" type="button" data-appearance-preset="violet"><span class="preset-copy"><strong>Bruised Halo</strong><small>Pflaume · Rauch</small><i><b></b><b></b><b></b></i></span></button>
+            <button class="studio-preset" type="button" data-appearance-preset="sepia"><span class="preset-copy"><strong>Ashen Cathedral</strong><small>Bronze · Kerzenrauch</small><i><b></b><b></b><b></b></i></span></button>
+          </div>
+          <select id="appearancePreset" class="sr-only" aria-label="Farbvorlage">
+            <option value="gothic">Abyss</option><option value="monochrome">Monochrom</option>
+            <option value="blood">Ember</option><option value="glacier">Glacier</option>
+            <option value="violet">Bruised Halo</option><option value="sepia">Ashen Cathedral</option>
+            <option value="custom">Benutzerdefiniert</option>
+          </select>
+          <div class="studio-section-head studio-background-head"><strong>Hintergrundbild</strong><span>PNG · JPEG · WebP</span></div>
+          <div class="studio-dropzone" id="appearanceDropzone">
+            <img id="appearanceBackgroundPreview" class="studio-wall-thumb hidden" alt="Hintergrundvorschau" />
+            <span class="studio-wall-thumb studio-wall-default" aria-hidden="true">†</span>
+            <div class="studio-drop-copy"><strong id="appearanceBackgroundName">Gothic portrait · monochrom</strong><small>Eigenes Bild wählen oder hier ablegen</small></div>
+            <button id="appearanceChooseBackground" type="button">Wählen</button>
+            <button id="appearanceClearBackground" type="button" aria-label="Eigenes Bild entfernen">×</button>
+            <input id="appearanceBackgroundInput" class="hidden" type="file" accept="image/png,image/jpeg,image/webp" />
+          </div>
+          <span id="appearanceImageStatus" class="appearance-status" aria-live="polite"></span>
+          <label class="studio-range"><span>Bildsichtbarkeit</span><input id="appearanceBackgroundOpacity" type="range" min="0" max="100" step="1" value="100" /><output data-range-output="backgroundOpacity">100%</output></label>
+          <label class="studio-range"><span>Weichzeichnung</span><input id="appearanceBackgroundBlur" type="range" min="0" max="20" step="1" value="0" /><output data-range-output="backgroundBlur">0px</output></label>
+          <label class="studio-range"><span>Overlay-Tönung</span><input id="appearanceOverlayOpacity" type="range" min="0" max="100" step="1" value="22" /><output data-range-output="overlayOpacity">22%</output></label>
+        </section>
+        <section class="studio-section" id="paletteSection" hidden>
+          <div class="studio-section-head"><strong>Farbkontrolle</strong><span>Jeder Ton editierbar</span></div>
+          <div id="appearanceColors" class="appearance-colors studio-palette"></div>
+          <div class="studio-meter"><span>Live-Vorschau</span><b>● Sofort angewendet</b></div>
+        </section>
+        <section class="studio-section" id="surfaceSection" hidden>
+          <div class="studio-section-head"><strong>Flächentransparenz</strong><span>Pro Bereich</span></div>
+          <div id="appearanceSurfaces" class="studio-ranges">
+            <label class="studio-range"><span>Explorer</span><input type="range" min="10" max="100" value="80" data-appearance-surface="sidebar" /><output data-surface-output="sidebar">80%</output></label>
+            <label class="studio-range"><span>Editor</span><input type="range" min="10" max="100" value="46" data-appearance-surface="editor" /><output data-surface-output="editor">46%</output></label>
+            <label class="studio-range"><span>Chat</span><input type="range" min="10" max="100" value="80" data-appearance-surface="chat" /><output data-surface-output="chat">80%</output></label>
+            <label class="studio-range"><span>Design Studio</span><input type="range" min="10" max="100" value="90" data-appearance-surface="studio" /><output data-surface-output="studio">90%</output></label>
+          </div>
+          <div class="studio-section-head studio-edge-head"><strong>Rahmen je Bereich</strong><span>Farbe · Stärke · Rundung</span></div>
+          <div id="appearanceEdges" class="studio-edge-grid"></div>
+          <label class="studio-finish">Rahmenfinish
+            <select id="appearanceEdgeFinish"><option>Soft glass</option><option>Sharp line</option><option>Glow edge</option><option>Hand-drawn</option></select>
+          </label>
+          <label class="studio-range"><span>Globale Rundung</span><input id="appearanceRadius" type="range" min="0" max="24" step="1" value="8" /><output data-range-output="radius">8px</output></label>
+          <label class="studio-range"><span>Globale Rahmenstärke</span><input id="appearanceBorderWidth" type="range" min="0" max="3" step="0.5" value="1" /><output data-range-output="borderWidth">1px</output></label>
+        </section>
+        <section class="studio-section" id="effectsSection" hidden>
+          <div class="studio-section-head"><strong>Atmosphärische Effekte</strong><span>Bewegungssensitiv</span></div>
+          <div class="studio-effects" id="appearanceEffects">
+            <label class="studio-effect"><input type="checkbox" id="setRainEffect" /><span>Fallender Nieselregen</span></label>
+            <label class="studio-effect"><input type="checkbox" id="setCornerFlash" /><span>Lichtimpuls oben rechts</span></label>
+            <label class="studio-effect"><input type="checkbox" data-appearance-effect="aurora" checked /><span>Aurora-Schleier</span></label>
+            <label class="studio-effect"><input type="checkbox" data-appearance-effect="sigil" checked /><span>Sigil-Wasserzeichen</span></label>
+            <label class="studio-effect"><input type="checkbox" data-appearance-effect="glow" checked /><span>Lebendige Kanten</span></label>
+            <label class="studio-effect"><input type="checkbox" data-appearance-effect="grain" /><span>Feines Filmkorn</span></label>
+            <label class="studio-effect"><input type="checkbox" data-appearance-effect="motes" checked /><span>Schwebende Partikel</span></label>
+            <label class="studio-effect"><input type="checkbox" data-appearance-effect="depth" checked /><span>Parallax-Tiefe</span></label>
+          </div>
+          <label class="studio-range"><span>Effektintensität</span><input id="appearanceEffectIntensity" type="range" min="0" max="100" value="55" /><output data-range-output="effectIntensity">55%</output></label>
+        </section>
+        <div class="studio-save-row"><button id="appearanceExport" type="button">Design exportieren</button><button id="appearanceReset" type="button">Standard wiederherstellen</button></div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="appDialog" class="overlay hidden" role="presentation">
+    <div class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+      <h2 id="dialogTitle"></h2>
+      <p id="dialogMessage"></p>
+      <input id="dialogInput" type="text" autocomplete="off" />
+      <div id="dialogFields" class="dialog-fields hidden"></div>
+      <div id="dialogUrl" class="dialog-url hidden"></div>
+      <div class="dialog-actions">
+        <button id="dialogCancel" type="button">Abbrechen</button>
+        <button id="dialogDecline" type="button" class="hidden">Ablehnen</button>
+        <button id="dialogConfirm" type="button">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vault entsperren -->
+  <div id="unlockOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="unlockTitle">
+    <div class="unlock-box">
+      <div class="u-mark">&#128274;</div>
+      <h2 id="unlockTitle">VERSCHL&Uuml;SSELT</h2>
+      <p class="u-sub">Deine Projektst&auml;nde und Chatverl&auml;ufe sind mit
+        AES-256 verschl&uuml;sselt. Zum Lesen ist ein Passwort n&ouml;tig.</p>
+      <input type="password" id="unlockPw" placeholder="Passwort"
+             autocomplete="current-password" />
+      <div id="unlockErr" class="u-err hidden">Falsches Passwort.</div>
+      <button id="unlockBtn" class="primary-btn">Entsperren</button>
+      <div class="u-hint" id="unlockHint"></div>
+    </div>
+  </div>
+
+  <!-- Quick Open (Strg+P) -->
+  <div id="quickOpen" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Quick Open" aria-describedby="qoHint">
+    <div class="qo-box">
+      <input id="qoInput" type="text" placeholder="Datei suchen..." aria-controls="qoList" />
+      <div id="qoHint" class="sr-only">Dateiname eingeben, mit den Pfeiltasten auswaehlen und mit Enter oeffnen.</div>
+      <div id="qoList" class="qo-list" role="listbox" aria-label="Dateitreffer"></div>
+    </div>
+  </div>
+
+  <script src="context-menu.js"></script>
+  <script src="appearance.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
