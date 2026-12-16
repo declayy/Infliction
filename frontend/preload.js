@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("infliction", {
   getSavedAvatarModel: () => ipcRenderer.invoke("avatar:getSavedModel"),
   loadAvatarPath: (filePath) => ipcRenderer.invoke("avatar:loadPath", String(filePath || "")),
   setCompanionDesktopMode: (enabled) => ipcRenderer.invoke("companion:desktopMode", !!enabled),
+  launchGustavosCompanion: () => ipcRenderer.invoke("companion:launchGC"),
+  captureCompanionScreen: () => ipcRenderer.invoke("companion:captureScreen"),
   onCompanionResumeCommands: (callback) => ipcRenderer.on("companion:resumeCommands", () => callback()),
   openExternal: (url) => ipcRenderer.invoke("shell:openExternal", url),
   platform: process.platform,

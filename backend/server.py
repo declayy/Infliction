@@ -666,7 +666,7 @@ from gc_companion_adapter import command as gc_companion_command, status as gc_c
 @app.get("/api/companion/status")
 async def companion_status() -> dict[str, Any]:
     gc_status = await asyncio.to_thread(gc_companion_status)
-    if gc_status and gc_status.get("connected"):
+    if gc_status is not None:
         return gc_status
     caps = companion_bridge.capabilities
     return {"runtime": "infliction-vrm", "connected": bool(caps.get("viewerReady")), "loaded": bool(caps.get("loaded")), "capabilities": caps}

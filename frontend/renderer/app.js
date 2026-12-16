@@ -5885,6 +5885,12 @@ async function refreshCompanionStatus() {
       status.classList.remove("err");
       return;
     }
+    if (active?.runtime === "gustavoscompanion") {
+      status.textContent = "GustavosCompanion läuft · Unity-Avatar wird initialisiert …";
+      status.classList.add("online");
+      status.classList.remove("err");
+      return;
+    }
   } catch (_) { /* use the embedded viewer state below */ }
   status.textContent = viewerReady ? "Infliction VRM bereit · GustavosCompanion optional" : "3D-Viewer wird geladen…";
   status.classList.toggle("online", viewerReady);
@@ -5988,6 +5994,40 @@ function sendCompanionOverlayPrompt() {
   const refs = $("#companionStudioRefs");
   if (refs) refs.textContent = "Referenzen werden an den Agenten gesendet …";
   void sendMessage();
+}
+
+async function captureCompanionScreen() {
+  const status = $("#companionStatus");
+  const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
+  if (status) { status.textContent = "Bildschirm wird einmalig aufgenommen …"; status.classList.remove("err"); }
+  if (prompt?.id === "companionOverlayPrompt") prompt.placeholder = "Bildschirm wird einmalig aufgenommen …";
+  try {
+    const capture = await window.infliction?.captureCompanionScreen?.();
+    if (!capture?.ok || !capture.base64) throw new Error(capture?.error || "Bildschirmaufnahme nicht verfügbar.");
+    const bytes = Uint8Array.from(atob(capture.base64), (char) => char.charCodeAt(0));
+    let blob = new Blob([bytes], { type: capture.mimeType || "image/png" });
+    let name = capture.name || `desktop-${Date.now()}.png`;
+    if (blob.size > 8 * 1024 * 1024) {
+      const bitmap = await createImageBitmap(blob);
+      const scale = Math.min(1, 1600 / bitmap.width, 900 / bitmap.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      name = name.replace(/\.png$/i, ".jpg");
+    }
+    const order = state.pendingImages.length + (state.pendingImageLoads || 0);
+    loadImageFile(new File([blob], name, { type: blob.type || "image/jpeg" }), order);
+    const refs = $("#companionStudioRefs");
+    if (refs) refs.textContent = `${state.pendingImages.length + (state.pendingImageLoads || 1)} Referenzbild(er) angehängt`;
+    if (prompt && !prompt.value.trim()) prompt.placeholder = "Bild angehängt · beschreibe, was ich sehen oder ändern soll …";
+    if (status) status.textContent = "Bildschirmaufnahme angehängt · wird nur mit deinem nächsten Prompt gesendet.";
+  } catch (error) {
+    if (status) { status.textContent = error?.message || "Bildschirmaufnahme fehlgeschlagen."; status.classList.add("err"); }
+    if (prompt?.id === "companionOverlayPrompt") prompt.placeholder = error?.message || "Bildschirmaufnahme fehlgeschlagen.";
+  }
 }
 
 function startCompanionVoiceInput() {
@@ -6580,6 +6620,25 @@ function bindUI() {
   );
 
   $("#companionRefresh")?.addEventListener("click", () => void refreshCompanionStatus());
+  $("#companionLaunchGC")?.addEventListener("click", async () => {
+    const status = $("#companionStatus");
+    if (status) { status.textContent = "GustavosCompanion wird gestartet …"; status.classList.remove("err"); }
+    const result = await window.infliction?.launchGustavosCompanion?.();
+    if (!result?.ok) {
+      if (result?.cancelled) { await refreshCompanionStatus(); return; }
+      if (status) { status.textContent = result?.error || "GustavosCompanion konnte nicht gestartet werden."; status.classList.add("err"); }
+      return;
+    }
+    for (const delay of [1000, 1800, 3000, 5000]) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      await refreshCompanionStatus();
+      if ($("#companionStatus")?.textContent.startsWith("GustavosCompanion aktiv")) return;
+    }
+    if (status && !status.textContent.startsWith("GustavosCompanion aktiv")) {
+      status.textContent = "GC gestartet; wartet auf Unity-Verbindung. Inflictions VRM-Viewer bleibt verfügbar.";
+      status.classList.add("online");
+    }
+  });
   $("#companionOpenAvatar")?.addEventListener("click", () => void openCompanionAvatar());
   $("#companionDesktopMode")?.addEventListener("click", async () => {
     companionCommandLoop = false;
@@ -6597,6 +6656,8 @@ function bindUI() {
     void pollCompanionCommands();
   });
   $("#companionOverlaySend")?.addEventListener("click", sendCompanionOverlayPrompt);
+  $("#companionCaptureScreen")?.addEventListener("click", () => void captureCompanionScreen());
+  $("#companionStudioCaptureScreen")?.addEventListener("click", () => void captureCompanionScreen());
   $("#companionOverlayImage")?.addEventListener("click", () => $("#companionOverlayImageFile")?.click());
   $("#companionOverlayImageFile")?.addEventListener("change", (event) => {
     const files = Array.from(event.target.files || []);

@@ -2,7 +2,7 @@
  * INFLICTION - Electron Hauptprozess
  * Startet das Python-Backend und öffnet das Editor-Fenster.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, session } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, session, desktopCapturer } = require("electron");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -27,6 +27,7 @@ const WORKSPACE =
 let mainWindow = null;
 let companionOverlay = null;
 let avatarModelPath = null;
+let gcRuntimeProc = null;
 let backendProc = null;
 const hasInstanceLock = app.requestSingleInstanceLock();
 
@@ -222,6 +223,11 @@ function liveMainWindow() {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
 }
 
+function isTrustedAppSender(sender) {
+  try { return new URL(sender.getURL()).origin === BACKEND_URL; }
+  catch (_) { return false; }
+}
+
 async function loadAvatarFile(filePath) {
   if (typeof filePath !== "string" || path.extname(filePath).toLowerCase() !== ".vrm") throw new Error("Es werden nur .vrm-Modelle unterstützt.");
   const stat = await fs.promises.stat(filePath);
@@ -333,10 +339,79 @@ function openCompanionOverlay() {
   companionOverlay.loadURL(`${BACKEND_URL}/?avatar-overlay=1`);
 }
 
+function probeGustavosCompanion() {
+  return new Promise((resolve) => {
+    const req = http.get("http://127.0.0.1:8378/status", (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { body += chunk; if (body.length > 256_000) req.destroy(); });
+      res.on("end", () => {
+        try { resolve(JSON.parse(body)); } catch (_) { resolve(null); }
+      });
+    });
+    req.setTimeout(500, () => req.destroy());
+    req.on("error", () => resolve(null));
+  });
+}
+
 ipcMain.handle("companion:desktopMode", async (_event, enabled) => {
   if (enabled) openCompanionOverlay();
   else closeCompanionOverlay(true);
   return true;
+});
+
+ipcMain.handle("companion:captureScreen", async (event) => {
+  if (!isTrustedAppSender(event.sender)) return { ok: false, error: "Bildschirmaufnahme ist nur aus Infliction verfügbar." };
+  try {
+    const display = screen.getPrimaryDisplay();
+    const factor = Math.min(1, 1920 / display.size.width, 1080 / display.size.height);
+    const thumbnailSize = { width: Math.max(1, Math.round(display.size.width * factor)), height: Math.max(1, Math.round(display.size.height * factor)) };
+    const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize, fetchWindowIcons: false });
+    const source = sources.find((item) => String(item.display_id) === String(display.id)) || sources[0];
+    if (!source || source.thumbnail.isEmpty()) return { ok: false, error: "Der Bildschirm konnte nicht aufgenommen werden." };
+    return { ok: true, name: `desktop-${Date.now()}.png`, mimeType: "image/png", base64: source.thumbnail.toPNG().toString("base64") };
+  } catch (error) {
+    return { ok: false, error: `Bildschirmaufnahme fehlgeschlagen: ${error.message}` };
+  }
+});
+
+ipcMain.handle("companion:launchGC", async (event) => {
+  if (!isTrustedAppSender(event.sender)) return { ok: false, error: "Runtime-Start ist nur aus Infliction verfügbar." };
+  if (process.platform !== "win32") return { ok: false, error: "GustavosCompanion WPF/Unity-Runtime ist derzeit nur unter Windows verfügbar." };
+  if (gcRuntimeProc && gcRuntimeProc.exitCode === null && !gcRuntimeProc.killed) return { ok: true, running: true };
+  const existing = await probeGustavosCompanion();
+  if (existing?.service === "GustavosCompanion") return { ok: true, running: true, ready: !!existing.connected };
+  const configPath = path.join(app.getPath("userData"), "gustavos-companion-runtime.json");
+  let executable = null;
+  try {
+    const saved = JSON.parse(await fs.promises.readFile(configPath, "utf8"));
+    if (typeof saved.path === "string" && path.extname(saved.path).toLowerCase() === ".exe") executable = saved.path;
+  } catch (_) { /* no saved GC runtime path */ }
+  if (!executable || !fs.existsSync(executable)) {
+    const owner = liveMainWindow();
+    if (!owner) return { ok: false, error: "Infliction-Fenster ist nicht verfügbar." };
+    const selected = await dialog.showOpenDialog(owner, {
+      properties: ["openFile"],
+      title: "GustavosCompanion Runtime auswählen",
+      filters: [{ name: "Windows-Anwendung", extensions: ["exe"] }],
+    });
+    if (selected.canceled || !selected.filePaths[0]) return { ok: false, cancelled: true };
+    executable = selected.filePaths[0];
+    await fs.promises.writeFile(configPath, JSON.stringify({ path: executable }), "utf8");
+  }
+  try {
+    gcRuntimeProc = spawn(executable, [], { cwd: path.dirname(executable), detached: true, stdio: "ignore", windowsHide: false });
+    gcRuntimeProc.once("error", (error) => {
+      console.error(`[companion] GC konnte nicht gestartet werden: ${error.message}`);
+      gcRuntimeProc = null;
+    });
+    gcRuntimeProc.once("exit", () => { gcRuntimeProc = null; });
+    gcRuntimeProc.unref();
+    return { ok: true, started: true };
+  } catch (error) {
+    gcRuntimeProc = null;
+    return { ok: false, error: `GustavosCompanion konnte nicht gestartet werden: ${error.message}` };
+  }
 });
 
 ipcMain.handle("shell:openExternal", (_e, url) => openExternalSafe(url));

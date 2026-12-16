@@ -511,7 +511,7 @@ body.avatar-overlay #panel-companion { display: flex !important; visibility: vis
 body.avatar-overlay #panel-companion * { visibility: visible !important; }
 body.avatar-overlay #panel-companion .panel-head { height: 34px; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--violet-hot) 45%, transparent); border-radius: 9px; background: color-mix(in srgb, #100c19 82%, transparent); -webkit-app-region: drag; }
 body.avatar-overlay #panel-companion .panel-head button { -webkit-app-region: no-drag; }
-body.avatar-overlay #companionOpenAvatar, body.avatar-overlay #companionDesktopMode, body.avatar-overlay #companionRefresh { display: none !important; }
+body.avatar-overlay #companionLaunchGC, body.avatar-overlay #companionOpenAvatar, body.avatar-overlay #companionDesktopMode, body.avatar-overlay #companionRefresh { display: none !important; }
 body.avatar-overlay #panel-companion .companion-card,
 body.avatar-overlay #panel-companion .companion-prompt-card,
 body.avatar-overlay #panel-companion .companion-studio { display: none !important; }
@@ -520,7 +520,7 @@ body.avatar-overlay #panel-companion .companion-stage iframe { background: trans
 body.avatar-overlay #panel-companion .panel-head > span { font-size: 10px; }
 body.avatar-overlay #panel-companion .companion-overlay-controls { display: flex; position: absolute; z-index: 2; top: 38px; left: 7px; right: 7px; height: 30px; gap: 5px; padding: 3px; border: 1px solid color-mix(in srgb, var(--violet-hot) 40%, transparent); border-radius: 8px; background: color-mix(in srgb, #100c19 82%, transparent); }
 body.avatar-overlay #companionOverlayPrompt { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ui-text); font-size: 10px; }
-body.avatar-overlay #companionOverlaySend, body.avatar-overlay #companionOverlayVoice, body.avatar-overlay #companionOverlayImage { padding: 0 7px; border: 1px solid var(--ui-edge); border-radius: 6px; background: color-mix(in srgb, var(--violet-hot) 15%, transparent); color: var(--ui-text); font-size: 9px; }
+body.avatar-overlay #companionOverlaySend, body.avatar-overlay #companionOverlayVoice, body.avatar-overlay #companionOverlayImage, body.avatar-overlay #companionCaptureScreen { padding: 0 7px; border: 1px solid var(--ui-edge); border-radius: 6px; background: color-mix(in srgb, var(--violet-hot) 15%, transparent); color: var(--ui-text); font-size: 9px; }
 
 #editorArea {
   min-width: 0;
