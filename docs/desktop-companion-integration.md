@@ -1,5 +1,9 @@
 # Desktop companion: code audit and integration plan
 
+## Desktop AI Companion reference
+
+The public [itch.io product page](https://dokk75.itch.io/desktop-ai-companion) describes a Windows always-on-top overlay, screen vision, long-term conversation memory, imported VRM and premade Live2D avatars, local/cloud LLMs, per-character TTS, and voice cloning. Those are publicly described product behaviors; the page does not expose the app's avatar implementation or source code. The integration therefore matches these user-facing behaviors using Infliction and GC's existing code, rather than claiming access to private internals.
+
 ## Product direction
 
 Infliction is the desktop work surface and orchestration layer; GustavosCompanion (GC1/GC2 in the conversation) is the existing embodied companion runtime. The desired experience follows the supplied Astra screenshot: a persistent, expressive desktop character beside a capable workspace, with chat and voice as direct controls. Astra is a product/UX reference only. The companion remains an opt-in view/runtime so that the editor is still useful when Unity is stopped.
@@ -92,7 +96,9 @@ These are architectural notes from the checked-out source, intended to guide the
 5. `avatar.set` loads an existing `.vrm`, `.bundle`, or `.unity3d` character. GC routes VRM files to UniVRM and DAZ bundles to its existing AssetBundle loader; the newly loaded character's capabilities are reported again.
 6. Infliction has a `companion_control` agent tool and Companion sidebar panel. The panel is status/instructions only and preserves the existing IDE styling. The chat agent can issue the same commands from a user prompt or transcribed voice request.
 7. GC's Avatar Studio now takes a natural-language prompt and sends it to the existing GC chat/voice agent. The old sliders/preset grids are hidden from the active Studio flow.
-8. GC exposes `get_avatar_capabilities`, `set_material_color`, `set_avatar_model` and `learn_motion` tools. `learn_motion` converts a described movement to bounded Humanoid bone rotations, saves it through GC's pose library and Unity's learned-pose store, and plays it. Reuse it later through the existing `play_pose` tool.
+8. GC exposes `get_avatar_capabilities`, `set_material_color`, `set_avatar_model`, `learn_motion` and `play_motion` tools. `learn_motion` converts a described movement or ordered image sequence into bounded Humanoid keyframes, saves the sequence in Unity's learned-motion store, and plays it. Reuse it later through `play_motion`.
+9. GC exposes `avatar.desktop_mode` through the Infliction bridge. It opens a compact, topmost avatar window with a prompt field and microphone toggle; returning restores the full GC window.
+10. Avatar Studio accepts one or several local reference images. GC's existing Ollama vision route describes appearance or each ordered movement frame, then gives the observations to the avatar agent.
 
 ### Why the creator needed this change
 
@@ -157,7 +163,7 @@ The current bridge deliberately has no browser CORS support and binds only to lo
 - The avatar catalog currently scans dedicated GC `Avatars` folders and returns names/paths; it does not yet generate preview thumbnails or import a file from an arbitrary folder into that catalog.
 - Prompt changes can manipulate every blend shape and material category exposed by the active VRM/DAZ model. A prompt cannot invent new mesh topology or morph targets absent from that model. Truly arbitrary generated anatomy/clothing still needs a procedural/generative 3D authoring pipeline and compatible rigging.
 - Clothing changes are effective when the loaded model has separately named garment meshes recognized by GC's `OutfitController`. A single combined VRM mesh with no clothing variants cannot switch garments by itself.
-- Prompt-driven movements are saved as named Humanoid bone poses, not full motion-capture clips. Root motion, foot locking, physics contacts, and continuous timed animation sequences remain future work.
-- The Astra-like floating/always-on-top desktop avatar shell and a rendered 3D viewport embedded inside Infliction are still future work. The current Infliction panel controls GC's existing Unity view.
+- Prompt- and image-driven movements are saved as named, timed Humanoid keyframe sequences. Root motion, foot locking, physics contacts, and motion capture fidelity still require a dedicated animation/IK pipeline.
+- Compact always-on-top avatar mode is implemented inside GC. A transparent cutout window and a live Unity viewport rendered inside Infliction remain future work; Unity's current HwndHost renderer uses a rectangular native window.
 - The Unreal directory in the checked-out GC repository contains source assets but no Unreal project code; the current usable runtime is WPF + Unity.
 - This code has not been built or run in this turn.

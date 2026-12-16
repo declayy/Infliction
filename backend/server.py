@@ -633,7 +633,7 @@ class McpElicitationDecisionReq(BaseModel):
 
 class CompanionCommandReq(BaseModel):
     model_config = {"extra": "forbid"}
-    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"]
+    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"]
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
