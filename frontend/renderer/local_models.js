@@ -18,7 +18,7 @@ function selectedLocalProfile(settings, profiles) {
 function localStartPayload(config) {
   return {
     server_path:config.serverPath, model_path:config.modelPath,
-    mmproj_path:config.mmprojPath || null, context:config.context,
+    mmproj_path:config.mmprojPath || null, mmproj_offload:config.mmprojOffload !== false, context:config.context,
     threads:config.threads ? Number(config.threads) : null,
     gpu_layers:config.gpuLayers, gpu_fit_target_mib:config.gpuFitTargetMiB,
     fit_context_min:config.fitContextMin, flash_attention:config.flashAttention,

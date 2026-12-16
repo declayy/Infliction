@@ -16,6 +16,8 @@ test('local profiles match shard IDs on Windows and preserve vision options', ()
   assert.equal(selectedLocalProfile(settings, profiles), profile);
   assert.equal(selectedLocalProfile({...settings,model:'other'}, profiles), null);
   assert.equal(localStartPayload(config).mmproj_path, 'vision.gguf');
+  assert.equal(localStartPayload({...config,mmprojOffload:false}).mmproj_offload,false);
+  assert.equal(localStartPayload(config).mmproj_offload,true);
 });
 test('starts selected model once and waits for readiness', async () => {
   const calls = [];

@@ -574,7 +574,7 @@ class LlamaCppRuntime:
 
     @classmethod
     def build_command(
-        cls, server_path: str, model_path: str, *, mmproj_path: str | None = None,
+        cls, server_path: str, model_path: str, *, mmproj_path: str | None = None, mmproj_offload: bool = True,
         context: int = 8192, threads: int | None = None,
         gpu_layers: int | Literal["auto", "all"] = "auto",
         gpu_fit_target_mib: int = 1024, fit_context_min: int | None = None,
@@ -586,7 +586,7 @@ class LlamaCppRuntime:
         spec_type: str = "none", spec_draft_n_max: int = 3,
     ) -> list[str]:
         command, _ = cls._build_command_with_model_info(
-            server_path, model_path, mmproj_path=mmproj_path,
+            server_path, model_path, mmproj_path=mmproj_path, mmproj_offload=mmproj_offload,
             context=context, threads=threads, gpu_layers=gpu_layers,
             gpu_fit_target_mib=gpu_fit_target_mib,
             fit_context_min=fit_context_min, port=port,
@@ -601,7 +601,7 @@ class LlamaCppRuntime:
 
     @classmethod
     def _build_command_with_model_info(
-        cls, server_path: str, model_path: str, *, mmproj_path: str | None = None,
+        cls, server_path: str, model_path: str, *, mmproj_path: str | None = None, mmproj_offload: bool = True,
         context: int = 8192, threads: int | None = None,
         gpu_layers: int | Literal["auto", "all"] = "auto",
         gpu_fit_target_mib: int = 1024, fit_context_min: int | None = None,
@@ -708,12 +708,16 @@ class LlamaCppRuntime:
             command.extend(("--slot-save-path", str(resolved_slot_save_path)))
         if threads is not None:
             command.extend(("--threads", str(int(threads))))
+        if type(mmproj_offload) is not bool:
+            raise LlamaCppRuntimeError("mmproj_offload muss ein boolescher Wert sein.")
         if mmproj_path:
             mmproj = cls._file(mmproj_path, "Vision-Projektor")
             projector = json.loads(inspect_gguf(str(mmproj)))
             if not projector.get("success") or projector.get("architecture") != "clip":
                 raise LlamaCppRuntimeError("Vision-Projektor ist kein gültiger CLIP-GGUF.")
             command.extend(("--mmproj", str(mmproj)))
+            if not mmproj_offload:
+                command.append("--no-mmproj-offload")
         if tool_calling:
             command.append("--jinja")
         if spec_type == "draft-mtp":
@@ -723,7 +727,7 @@ class LlamaCppRuntime:
         return command, template_info
 
     def start(
-        self, server_path: str, model_path: str, *, mmproj_path: str | None = None,
+        self, server_path: str, model_path: str, *, mmproj_path: str | None = None, mmproj_offload: bool = True,
         context: int = 8192, threads: int | None = None,
         gpu_layers: int | Literal["auto", "all"] = "auto",
         gpu_fit_target_mib: int = 1024, fit_context_min: int | None = None,
@@ -753,7 +757,7 @@ class LlamaCppRuntime:
                 raise LlamaCppRuntimeError("Slot-Save-Pfad ist kein Verzeichnis.")
             resolved_slot_save_path = candidate.resolve()
         command, template_info = self._build_command_with_model_info(
-            server_path, model_path, mmproj_path=mmproj_path, context=context,
+            server_path, model_path, mmproj_path=mmproj_path, mmproj_offload=mmproj_offload, context=context,
             threads=threads, gpu_layers=gpu_layers,
             gpu_fit_target_mib=gpu_fit_target_mib,
             fit_context_min=fit_context_min, port=port,
@@ -765,6 +769,8 @@ class LlamaCppRuntime:
             spec_type=spec_type, spec_draft_n_max=spec_draft_n_max,
         )
         help_text = self._server_help_text(command[0])
+        if mmproj_path and not mmproj_offload and "--no-mmproj-offload" not in help_text:
+            raise LlamaCppRuntimeError("Diese llama-server-Version unterstützt keine CPU-Ausführung des Vision-Projektors.")
         if spec_type == "draft-mtp" and not re.search(
             r"(?m)^\s*--spec-type(?:\s|,|$)", help_text,
         ):
@@ -873,6 +879,7 @@ class LlamaCppRuntime:
                 "model_id": Path(model_path).stem,
                 "model_path": str(Path(model_path).resolve()),
                 "mmproj_path": str(Path(mmproj_path).resolve()) if mmproj_path else None,
+                "mmproj_offload": mmproj_offload,
                 "context": int(context), "threads": int(threads) if threads is not None else None,
                 "gpu_layers": gpu_layers, "gpu_fit_target_mib": gpu_fit_target_mib,
                 "fit_context_min": fit_context_min, "port": int(port),

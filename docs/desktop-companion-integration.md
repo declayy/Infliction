@@ -350,6 +350,17 @@ different model is left untouched; use the settings Start action to switch it.
 Model loading can require substantial RAM and time. The UI reports startup
 errors and keeps the unsent prompt available for retry.
 
+The Qwen4 profile runs the vision projector on CPU to conserve VRAM.
+The Gemma4 profile uses GPU offloading by default. Both can be changed
+in the llama.cpp settings before restarting the runtime.
+
+Run `python backend/verify_local_llama.py --help` for the local readiness
+and tool-call smoke test. On the available RTX 3060, Qwen4 with CPU
+projector and MTP returned the requested tool call after 436 seconds.
+Gemma4 with GPU projector returned it after 160 seconds. These runs
+used an 8192-token context and tested text tool calls. Image inference
+and sustained throughput were not measured.
+
 ### Speech-driven lip sync
 
 Windows Speech supplies audio-relative viseme events alongside the WAV.

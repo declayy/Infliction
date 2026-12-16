@@ -482,6 +482,7 @@ class LlamaCppStartReq(BaseModel):
     server_path: str = Field(..., min_length=1, max_length=4000)
     model_path: str = Field(..., min_length=1, max_length=4000)
     mmproj_path: str | None = Field(default=None, max_length=4000)
+    mmproj_offload: bool = True
     context: int = Field(default=8192, ge=256, le=1048576)
     threads: int | None = Field(default=None, ge=1, le=256)
     gpu_layers: int | Literal["auto", "all"] = "auto"

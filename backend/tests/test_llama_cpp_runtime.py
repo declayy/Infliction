@@ -52,6 +52,24 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.runtime.stop()
         self.temp.cleanup()
 
+    def test_projector_can_run_on_cpu(self):
+        projector = self.root / "projector.gguf"
+        projector.write_bytes(_gguf())
+        import gguf_inspector
+        original = gguf_inspector.inspect_gguf
+        def inspect(path):
+            if Path(path) == projector:
+                return json.dumps({"success": True, "architecture": "clip"})
+            return original(path)
+        with patch.object(gguf_inspector, "inspect_gguf", side_effect=inspect):
+            command = self.runtime.build_command(str(self.exe), str(self.model),
+                context=4096, mmproj_path=str(projector), mmproj_offload=False)
+            self.assertIn("--no-mmproj-offload", command)
+            gpu = self.runtime.build_command(str(self.exe), str(self.model), context=4096, mmproj_path=str(projector))
+            self.assertNotIn("--no-mmproj-offload", gpu)
+        with self.assertRaises(LlamaCppRuntimeError):
+            self.runtime.build_command(str(self.exe), str(self.model), context=4096, mmproj_offload="false")
+
     def test_builds_loopback_command_with_runtime_resource_parameters(self):
         command = self.runtime.build_command(
             str(self.exe), str(self.model), context=4096, threads=8,

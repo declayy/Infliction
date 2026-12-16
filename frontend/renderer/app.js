@@ -22,13 +22,13 @@ const LOCAL_LLAMA_PROFILES = {
     label: "Qwen4 35B A3B Abliterated UD Q3 K XL",
     modelPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\UD-Q3_K_XL\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf",
     mmprojPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\mmproj-BF16.gguf",
-    context: 8192, specType: "draft-mtp", specDraftNMax: 3,
+    mmprojOffload: false, context: 8192, specType: "draft-mtp", specDraftNMax: 3,
   },
   gemma4: {
     label: "Gemma4 12B QAT Uncensored Balanced Q4 K M",
     modelPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf",
     mmprojPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\mmproj-Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-BF16.gguf",
-    context: 16384, specType: "none", specDraftNMax: 3,
+    mmprojOffload: true, context: 16384, specType: "none", specDraftNMax: 3,
   },
 };
 const DEFAULT_LLAMA_CPP_SETTINGS = {
@@ -36,6 +36,7 @@ const DEFAULT_LLAMA_CPP_SETTINGS = {
   serverPath: "F:\\AIModels\\llama.cpp\\b13357\\llama-server.exe",
   modelPath: LOCAL_LLAMA_PROFILES.qwen4.modelPath,
   mmprojPath: LOCAL_LLAMA_PROFILES.qwen4.mmprojPath,
+  mmprojOffload: LOCAL_LLAMA_PROFILES.qwen4.mmprojOffload,
   context: LOCAL_LLAMA_PROFILES.qwen4.context,
   threads: "",
   gpuLayers: "auto",
@@ -159,6 +160,9 @@ try {
     } else if (savedLlama.serverPath === "E:\\Models\\llama.cpp\\b12801\\llama-server.exe") {
       state.settings.llamaCpp.serverPath = DEFAULT_LLAMA_CPP_SETTINGS.serverPath;
     }
+    if(savedLlama && typeof savedLlama==="object" && !Object.hasOwn(savedLlama,"mmprojOffload")) {
+      state.settings.llamaCpp.mmprojOffload = savedLlama.modelPath === LOCAL_LLAMA_PROFILES.qwen4.modelPath ? false : true;
+    }
     if (!Object.hasOwn(LOCAL_LLAMA_PROFILES, state.settings.llamaCpp.profile)) {
       state.settings.llamaCpp.profile = state.settings.llamaCpp.modelPath === LOCAL_LLAMA_PROFILES.gemma4.modelPath ? "gemma4" : "qwen4";
     }
@@ -280,6 +284,7 @@ function loadLlamaCppForm() {
   $("#llamaServerPath").value = settings.serverPath;
   $("#llamaModelPath").value = settings.modelPath;
   $("#llamaMmprojPath").value = settings.mmprojPath;
+  $("#llamaMmprojOffload").checked = settings.mmprojOffload !== false;
   $("#llamaContext").value = String(settings.context);
   $("#llamaThreads").value = settings.threads;
   $("#llamaGpuLayers").value = settings.gpuLayers;
@@ -301,6 +306,7 @@ function selectLlamaModelProfile(profileId) {
   settings.profile = profileId;
   settings.modelPath = profile.modelPath;
   settings.mmprojPath = profile.mmprojPath;
+  settings.mmprojOffload = profile.mmprojOffload;
   settings.context = profile.context;
   settings.specType = profile.specType;
   settings.specDraftNMax = profile.specDraftNMax;
@@ -326,6 +332,7 @@ function persistLlamaCppForm() {
     serverPath: $("#llamaServerPath").value.trim().slice(0, 4000),
     modelPath: $("#llamaModelPath").value.trim().slice(0, 4000),
     mmprojPath: $("#llamaMmprojPath").value.trim().slice(0, 4000),
+    mmprojOffload: $("#llamaMmprojOffload").checked,
     context,
     threads: $("#llamaThreads").value.trim(),
     gpuLayers: $("#llamaGpuLayers").value.trim() || "auto",
@@ -5093,6 +5100,7 @@ async function startLlamaCpp() {
         server_path: $("#llamaServerPath").value.trim(),
         model_path: $("#llamaModelPath").value.trim(),
         mmproj_path: $("#llamaMmprojPath").value.trim() || null,
+        mmproj_offload: $("#llamaMmprojOffload").checked,
         context: Number($("#llamaContext").value),
         threads: $("#llamaThreads").value ? Number($("#llamaThreads").value) : null,
         gpu_layers: $("#llamaGpuLayers").value.trim(),
