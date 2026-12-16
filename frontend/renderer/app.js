@@ -2,6 +2,14 @@
    INFLICTION - Renderer: Explorer, Monaco-Editor, Agent-Chat
    ========================================================================== */
 
+let desktopTranscript=null;
+void import("./companion/desktop_transcript.js").then(({createDesktopTranscript})=>{
+  const root=document.querySelector(".companion-heading");
+  if(root)desktopTranscript=createDesktopTranscript(root,{onStop:()=>{
+    state.abort?.abort();
+    void import("./companion/speech_output.js").then(({stopSpeech})=>stopSpeech());
+  }});
+}).catch(()=>{});
 const API = /^https?:$/.test(window.location.protocol)
   ? window.location.origin
   : "";
@@ -754,6 +762,7 @@ async function api(path, opts = {}) {
 
 function setStatus(msg) {
   $("#sbMsg").textContent = msg || "";
+  if(document.body.classList.contains("avatar-overlay"))desktopTranscript?.status(msg);
 }
 
 /** Globale Shortcuts duerfen die Texteingabe nicht unterbrechen. */
@@ -2666,6 +2675,7 @@ async function sendMessage(options = {}) {
   toolStrip.className = "tool-strip";
   bubble.parentElement.insertBefore(toolStrip, bubble);
 
+  if(options.companionVoice && document.body.classList.contains("avatar-overlay"))desktopTranscript?.begin();
   let full = "";
   let committedText = "";
   let answerResets = 0;
@@ -2882,6 +2892,7 @@ async function sendMessage(options = {}) {
       }
       case "content": {
         full += ev.text;
+        if(options.companionVoice && document.body.classList.contains("avatar-overlay"))desktopTranscript?.update(full);
         bubble.innerHTML = renderMarkdown(full);
         $("#messages").scrollTop = $("#messages").scrollHeight;
         break;
@@ -3092,6 +3103,10 @@ async function sendMessage(options = {}) {
     setStatus("Antwort unvollständig");
   } else if (full) {
     state.history.push({ role: "assistant", content: full });
+  }
+  if(options.companionVoice && document.body.classList.contains("avatar-overlay")) {
+    if(full)desktopTranscript?.update(full);
+    desktopTranscript?.finish(requestError||streamError||"");
   }
   state.busy = false;
   state.abort = null;
@@ -6328,8 +6343,9 @@ let companionCapabilitiesPublished = Promise.resolve();
 let desktopMouseInteractive = null;
 let desktopAvatarHit = false;
 let desktopToolbarHover = false;
+let desktopToolbarFocus = false;
 function updateDesktopMouseInteractive() {
-  setDesktopMouseInteractive(desktopAvatarHit || desktopToolbarHover);
+  setDesktopMouseInteractive(desktopAvatarHit || desktopToolbarHover || desktopToolbarFocus);
 }
 function setDesktopMouseInteractive(interactive) {
   if (!document.body.classList.contains("avatar-overlay") || desktopMouseInteractive === interactive) return;
@@ -7618,6 +7634,10 @@ function bindUI() {
   $("#companionOverlayPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter") sendCompanionOverlayPrompt(); });
   $("#companionOverlayVoice")?.addEventListener("click", startCompanionVoiceInput);
   const desktopHeading = $("#panel-companion .companion-heading");
+  desktopHeading?.addEventListener("focusin",()=>{desktopToolbarFocus=true;updateDesktopMouseInteractive();});
+  desktopHeading?.addEventListener("focusout",()=>{window.setTimeout(()=>{
+    desktopToolbarFocus=!!desktopHeading.contains(document.activeElement);updateDesktopMouseInteractive();
+  },0);});
   desktopHeading?.addEventListener("mouseenter", () => {
     desktopToolbarHover = true;
     updateDesktopMouseInteractive();

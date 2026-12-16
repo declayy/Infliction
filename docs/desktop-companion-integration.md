@@ -599,3 +599,11 @@ Ask the Companion to move to a numbered monitor. The agent can use
 left to right, then top to bottom. The selected display is stored in the
 Infliction user-data directory and used when opening desktop mode. If it
 is disconnected, the overlay falls back to the primary display.
+
+
+### Desktop response panel
+
+The overlay's **Antwort** button opens the latest response. Responses appear
+as they stream, with a stop button during generation. The panel closes after
+15 seconds of inactivity unless pinned. Escape closes it. The panel remains
+interactive while hovered or focused and displays plain text.

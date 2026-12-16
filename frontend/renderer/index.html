@@ -128,6 +128,14 @@
           <span>Desktop Companion</span>
           <div class="panel-actions"><button id="companionLaunchGC" title="GustavosCompanion Unity-Runtime starten oder auswählen">GC starten</button><button id="companionOpenAvatar" title="VRM-Avatar öffnen">Avatar öffnen</button><button id="companionDesktopMode" title="Infliction Companion als transparente Desktop-Leiste anzeigen">Overlay</button><button id="companionOverlayReturn" title="Zur IDE zurückkehren">Zur IDE</button><button id="companionRefresh" title="Verbindungsstatus aktualisieren">&#8635;</button></div>
         </div>
+        <button id="companionTranscriptToggle" class="companion-transcript-toggle" aria-expanded="false" aria-controls="companionTranscript">Antwort</button>
+        <div id="companionTranscript" class="companion-transcript" hidden>
+          <div class="companion-transcript-head"><span id="companionTranscriptStatus" role="status">Bereit</span>
+            <button id="companionTranscriptPin" aria-pressed="false" title="Antwortfenster offen halten">Anheften</button>
+            <button id="companionTranscriptStop" hidden>Stopp</button>
+            <button id="companionTranscriptClose" title="Antwortfenster schließen">×</button></div>
+          <div id="companionTranscriptText" class="companion-transcript-text" aria-live="off"></div>
+        </div>
         <div class="companion-overlay-controls"><input id="companionOverlayPrompt" type="text" placeholder="Companion per Prompt steuern …"/><button id="companionCaptureScreen" title="Den aktuellen Bildschirm einmalig als Referenz anhängen">Bildschirm</button><button id="companionOverlayImage" title="Bilder oder Bewegungsvideo hinzufügen">Bild/Video</button><input id="companionOverlayImageFile" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden/><button id="companionOverlaySend" title="Prompt senden">Senden</button><button id="companionOverlayVoice" title="Sprachbefehl aufnehmen">🎙</button></div>
           </div>
         <div class="companion-card">
