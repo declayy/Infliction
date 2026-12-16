@@ -107,7 +107,7 @@ function createSkirtMesh(sources,boneMap,config,material) {
   geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
   geometry.setIndex(triangles);geometry.computeVertexNormals();
   const mesh=new THREE.SkinnedMesh(geometry,material);
-  mesh.name='Infliction '+config.style+' skirt';mesh.userData.inflictionTailored=true;mesh.userData.inflictionGarment=true;
+  mesh.name='Infliction '+config.style+' skirt';mesh.userData.inflictionClothGrid=true;mesh.userData.inflictionTailored=true;mesh.userData.inflictionGarment=true;
   mesh.position.copy(source.position);mesh.quaternion.copy(source.quaternion);mesh.scale.copy(source.scale);
   mesh.bindMode=source.bindMode;mesh.bind(source.skeleton,source.bindMatrix);mesh.frustumCulled=false;
   source.parent.add(mesh);

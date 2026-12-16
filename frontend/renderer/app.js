@@ -6375,7 +6375,7 @@ function handleCompanionViewerMessage(event) {
     void api("/api/companion/renderer/capabilities",{method:"POST",
       body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
   }
-  if (message.event === "tailoredChanged") {
+  if (message.event === "tailoredChanged" || message.event === "clothChanged") {
     const resolve=pendingSculpts.get(message.requestId);
     pendingSculpts.delete(message.requestId);
     if(message.capabilities) {
@@ -6878,6 +6878,14 @@ async function pollCompanionCommands() {
         const targets = Array.isArray(args.targets) ? args.targets.map((name) => available.get(String(name).toLowerCase())) : [];
         result = companionCapabilities.loaded && targets.length > 0 && targets.every(Boolean) && typeof args.visible === "boolean";
         if (result) sendCompanionCommand({ cmd: "setGarmentVisibility", targets, visible: args.visible });
+      } else if (task.command === "avatar.cloth") {
+        result=companionCapabilities.loaded && typeof args.enabled==="boolean" && await new Promise(resolve=>{
+          const timer=window.setTimeout(()=>{pendingSculpts.delete(task.id);resolve(false);},15000);
+          pendingSculpts.set(task.id,ok=>{window.clearTimeout(timer);resolve(ok);});
+          if(!sendCompanionCommand({cmd:"setClothSimulation",enabled:args.enabled,requestId:task.id})) {
+            window.clearTimeout(timer);pendingSculpts.delete(task.id);resolve(false);
+          }
+        });
       } else if (task.command === "avatar.tailor" || task.command === "avatar.untailor") {
         const {validateTailoring,GARMENT_STYLES}=await import("./companion/tailored_garment.js");
         const config=task.command==="avatar.tailor" ? validateTailoring(args) : null;

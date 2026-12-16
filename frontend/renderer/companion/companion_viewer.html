@@ -71,6 +71,7 @@ import { attachAnatomyProxy, bakeAnatomy } from './anatomy_proxy.js';
 import { createSkinToneController } from './skin_tone.js';
 import { poseCorrection } from './pose_orientation.js';
 import { exportAvatarScene } from './avatar_export.js';
+import { createClothSimulation } from './cloth_simulation.js';
 import { EXPRESSION_KEYS, FACE_MORPHS, interpolateExpressions, interpolateFaceMorphs } from './expression_capture.js';
 
 function readStoredJson(key, fallback) {
@@ -413,12 +414,29 @@ const OUTFIT_MARKERS = {
 let supportedOutfits = [];
 let selectedOutfit = localStorage.getItem('inflictionCompanionOutfit') || '';
 let tailoredRecords = [];
+let clothEnabled=true, clothPaused=0;
+const clothSimulations=new Map();
+function clearClothSimulations() {
+  for(const sim of clothSimulations.values()) sim.reset();
+  clothSimulations.clear();
+}
+function updateClothSimulations(dt) {
+  if(!vrm||!clothEnabled||clothPaused||!activeTailored.size) return;
+  const meshes=[...activeTailored.values()].flatMap(g=>g.meshes).filter(m=>m.userData.inflictionClothGrid);
+  if(!meshes.length) return;
+  vrm.scene.updateMatrixWorld(true);
+  for(const mesh of meshes) {
+    let sim=clothSimulations.get(mesh);
+    if(!sim){sim=createClothSimulation(mesh,rawGarmentBone);clothSimulations.set(mesh,sim);}
+    sim.update(dt);
+  }
+}
 const activeTailored = new Map();
 let garmentVisibility = Object.assign(Object.create(null), readStoredJson('inflictionCompanionGarmentVisibility', {}));
 
 function persistAvatarPreferences() {
   if (!avatarPreferenceKey) return;
-  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, tailoredGarments:tailoredRecords, heldPose:heldPoseValues, scene:studioScene, sculpt:sculptSettings };
+  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, tailoredGarments:tailoredRecords, clothEnabled, heldPose:heldPoseValues, scene:studioScene, sculpt:sculptSettings };
   try {
     localStorage.setItem(avatarPreferenceKey, JSON.stringify(preferences));
   } catch (_) {}
@@ -458,6 +476,7 @@ async function activateAvatarPreferences(id, generation) {
       }
     } catch (_) {}
   }
+  clothEnabled = preferences?.clothEnabled !== false;
   tailoredRecords = Array.isArray(preferences?.tailoredGarments) ? preferences.tailoredGarments.slice(0,7) : [];
   characterConfig = preferences?.characterConfig || null;
   heldPoseValues = preferences?.heldPose && typeof preferences.heldPose === 'object' ? preferences.heldPose : {};
@@ -608,7 +627,7 @@ function rawGarmentBone(name) {
   return vrm?.humanoid?.getRawBoneNode(name) || genericBones.get(name) || null;
 }
 function refreshBodySculpt() {
-  bodySculpt?.dispose(); bodySculpt = null;
+  clearClothSimulations(); bodySculpt?.dispose(); bodySculpt = null;
   if (!vrm) return;
   try {
     bodySculpt = createBodySculpt(vrm.scene, rawGarmentBone);
@@ -625,7 +644,7 @@ async function addTailoredGarment(options, persist=true) {
   if(vrm!==avatar) throw Error('Avatar wurde gewechselt.');
   const config=validateTailoring(options);
   if(!config) throw Error('Ungültiger Kleidungsschnitt.');
-  bodySculpt?.dispose(); bodySculpt=null;
+  clearClothSimulations(); bodySculpt?.dispose(); bodySculpt=null;
   try {
     const garment=createTailoredGarment(vrm,rawGarmentBone,config);
     activeTailored.get(config.style)?.dispose();
@@ -646,7 +665,7 @@ async function restoreTailoredGarments() {
 }
 function removeTailoredGarment(style) {
   if(!activeTailored.has(style)) return false;
-  bodySculpt?.dispose(); bodySculpt=null;
+  clearClothSimulations(); bodySculpt?.dispose(); bodySculpt=null;
   activeTailored.get(style).dispose();activeTailored.delete(style);
   tailoredRecords=tailoredRecords.filter(r=>r.style!==style);
   persistAvatarPreferences();refreshBodySculpt();return true;
@@ -689,7 +708,7 @@ async function restoreWornGarments() {
 function removeGarment(id) {
   const record = wornGarmentRecords.find(item => item.id === id || item.name === id);
   if (!record) return false;
-  bodySculpt?.dispose(); bodySculpt = null;
+  clearClothSimulations(); bodySculpt?.dispose(); bodySculpt = null;
   activeGarments.get(record.id)?.dispose();
   activeGarments.delete(record.id);
   wornGarmentRecords = wornGarmentRecords.filter(item => item.id !== record.id);
@@ -776,7 +795,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       avatarExportAnimations = gltf.animations || [];
       currentAvatarInput = character && typeof character === 'object' ? character : null;
       if (vrm) {
-        bodySculpt?.dispose(); bodySculpt = null;
+        clearClothSimulations(); bodySculpt?.dispose(); bodySculpt = null;
         anatomyProxy?.dispose(); anatomyProxy = null; anatomyError = '';
         activeMotion = null;
         clearTailoredGarments();
@@ -1388,6 +1407,7 @@ function updateGaze(dt) {
   if (activeMotion?.expressionValues) writeMotionExpressions(activeMotion.expressionValues,activeMotion.faceMorphValues);
 
   if (vrm) vrm.update(dt);  // spring bones physics
+  updateClothSimulations(dt);
   controls.update();
   renderer.render(scene, camera);
 })();
@@ -1415,6 +1435,7 @@ function handleHostCommand(msg) {
   switch (msg.cmd) {
     case 'exportAvatar': {
       void (async () => {
+        clothPaused++;clearClothSimulations();
         try {
           if (!vrm || !window.parent?.infliction?.exportAvatar) throw new Error('Avatar oder Exportfunktion fehlt.');
           const bytes = await exportAvatarScene(vrm.scene, avatarExportAnimations);
@@ -1424,7 +1445,7 @@ function handleHostCommand(msg) {
           postToHost({event:'avatarExported',requestId:msg.requestId,...output});
         } catch (error) {
           postToHost({event:'avatarExportError',requestId:msg.requestId,message:String(error?.message||error)});
-        }
+        } finally { clothPaused--; }
       })();
       break;
     }
@@ -1442,7 +1463,7 @@ function handleHostCommand(msg) {
     case 'clearVrm':
       if (vrm) {
         capturedMorphScene=null; capturedMorphBindings.clear(); activeCapturedMorphs.clear();
-        bodySculpt?.dispose(); bodySculpt = null;
+        clearClothSimulations(); bodySculpt?.dispose(); bodySculpt = null;
         skinToneController = null;
         anatomyProxy?.dispose(); anatomyProxy = null; anatomyError = '';
         clearTailoredGarments();
@@ -1468,6 +1489,7 @@ function handleHostCommand(msg) {
     }
     case 'setBodySculpt': {
       try {
+        clearClothSimulations();
         const next = updateSculpt(sculptSettings, msg.sculpt);
         const ok = !!next && !!bodySculpt?.available && bodySculpt.apply(next);
         if (ok) { sculptSettings = next; persistAvatarPreferences(); }
@@ -1532,6 +1554,12 @@ function handleHostCommand(msg) {
       break;
     case 'setGarmentVisibility':
       postToHost({ event: 'garmentVisibilityChanged', ok: setGarmentVisibility(msg.targets, msg.visible), capabilities:getCapabilities() });
+      break;
+    case 'setClothSimulation':
+      if(typeof msg.enabled==='boolean') {
+        clearClothSimulations();clothEnabled=msg.enabled;persistAvatarPreferences();
+      }
+      postToHost({event:'clothChanged',requestId:msg.requestId,ok:typeof msg.enabled==='boolean',capabilities:getCapabilities()});
       break;
     case 'tailorGarment':
       void addTailoredGarment(msg.config)
@@ -1767,7 +1795,7 @@ function getCapabilities() {
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
   const poseBones=[...new Set([...POSE_BONES].map(canonicalPoseBone))].filter(name=>!!motionBoneNode(name)).sort();
-  return { loaded: true, tailoredGarments:tailoredRecords, visibleMaterials:[...visibleMaterials].sort(), poseBones, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, skinToneAvailable:!!skinToneController?.available, skinTone:characterConfig?.SkinTone || null, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, clothEnabled, tailoredGarments:tailoredRecords, visibleMaterials:[...visibleMaterials].sort(), poseBones, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, skinToneAvailable:!!skinToneController?.available, skinTone:characterConfig?.SkinTone || null, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.

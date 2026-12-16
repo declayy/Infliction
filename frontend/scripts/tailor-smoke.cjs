@@ -18,6 +18,10 @@ http.createServer((req,res)=>{
     }
     if(m.event==='tailoredChanged'&&m.requestId==='create'){
       if(!m.ok||m.capabilities.tailoredGarments.length!==1)throw Error(m.message||'create failed');
+      send({cmd:'setClothSimulation',enabled:false,requestId:'cloth'});
+    }
+    if(m.event==='clothChanged'&&m.requestId==='cloth'){
+      if(!m.ok||m.capabilities.clothEnabled!==false)throw Error('cloth toggle failed');
       send({cmd:'removeTailoredGarment',style:'shirt',requestId:'remove'});
     }
     if(m.event==='tailoredChanged'&&m.requestId==='remove'){
@@ -53,6 +57,16 @@ http.createServer((req,res)=>{
            const after=mesh.applyBoneTransform(0,p.clone());
            bone.position.x-=.1;vrm.scene.updateMatrixWorld(true);
            if(before.distanceTo(after)<.01)throw Error('Skirt does not follow skeleton');
+           const {createClothSimulation}=await import('./cloth_simulation.js');
+           const original=Float32Array.from(mesh.geometry.attributes.position.array);
+           const sim=createClothSimulation(mesh,rawGarmentBone);
+           for(let k=0;k<12;k++)sim.update(1/60);
+           const simulated=mesh.geometry.attributes.position.array;
+           if(!simulated.every(Number.isFinite)||!simulated.some((v,i)=>Math.abs(v-original[i])>1e-6))throw Error('Cloth did not move');
+           for(let i=0;i<49*3;i++)if(Math.abs(simulated[i]-original[i])>1e-4)throw Error('Waist not pinned');
+           sim.reset();
+           if(!simulated.every((v,i)=>v===original[i]))throw Error('Cloth reset failed');
+
          }
        }
        counts.push(g.meshes.reduce((n,m)=>n+m.geometry.index.count,0));g.dispose();
