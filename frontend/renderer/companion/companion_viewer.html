@@ -532,7 +532,8 @@ function applyMotion(now) {
   const t = Math.max(0, Math.min(1, (elapsed - times[index]) / Math.max(0.01, times[index + 1] - times[index])));
   const bonesA = new Map((a.bones || []).map((bone) => [bone.bone, bone]));
   for (const bone of b.bones || []) {
-    const node = vrm.humanoid?.getNormalizedBoneNode(bone.bone) || genericBones.get(bone.bone);
+    const vrmName = String(bone.bone || '').replace(/^[A-Z]/, letter => letter.toLowerCase());
+    const node = vrm.humanoid?.getNormalizedBoneNode(vrmName) || genericBones.get(bone.bone);
     if (!node) continue;
     const from = bonesA.get(bone.bone) || bone;
     const blend = Math.max(0, Math.min(1, Number(bone.blend ?? 1)));
