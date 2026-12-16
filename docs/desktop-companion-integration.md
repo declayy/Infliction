@@ -536,3 +536,16 @@ bottom. Up to eight captures can be attached within the existing image
 limits. The local vision model receives the captures with the prompt.
 Capture errors leave the prompt available for retry. There is no background
 screen polling. Electron monitor capture requires a live desktop session.
+
+### Reference clothing colors
+
+Attach a reference and ask “Übertrage die Kleidungsfarben aus diesem Bild”.
+The local pose segmentation and face landmarks estimate dominant colors in
+upper-body, lower-body and foot regions. Matching visible, named garment
+materials are tinted and saved with the avatar preferences. Skin-like
+samples and insufficient evidence are rejected. Colors are approximate.
+Lighting, patterned fabrics and multiple layers can affect the result.
+All upper garments share the upper-region estimate. This operation changes
+material colors, it does not reconstruct garment geometry. Run
+`npm run test:clothing` with `INFLICTION_CLOTHING_TEST_IMAGE` pointing to a
+local full-body image for the Electron model smoke test.

@@ -2498,6 +2498,36 @@ async function sendMessage(options = {}) {
       return;
     }
   }
+  if (images.length && companionCapabilities.loaded) {
+    const {clothingColorIntent,estimateClothingColors} = await import("./companion/reference_clothing.js");
+    if (clothingColorIntent(text)) {
+      referenceShapePending = true;
+      try {
+        setStatus("Kleidungsfarben werden aus der Referenz geschätzt …");
+        const materials = await estimateClothingColors(images.map(image=>image.dataUrl),companionCapabilities.visibleMaterials || []);
+        if (!Object.keys(materials).length) throw new Error("Keine passenden sichtbaren Kleidungsflächen erkannt.");
+        if (state.pendingImages !== images || input.value.trim() !== text || state.transitioning)
+          throw new Error("Eingabe wurde während der Bildanalyse geändert. Bitte erneut senden.");
+        const saved = await new Promise(resolve=>{
+          const requestId="reference-clothing-"+Date.now();
+          const timer=window.setTimeout(()=>{pendingSculpts.delete(requestId);resolve(false);},15000);
+          pendingSculpts.set(requestId,ok=>{window.clearTimeout(timer);resolve(ok);});
+          if(!sendCompanionCommand({cmd:"setMaterial",materials,requestId})) {
+            window.clearTimeout(timer);pendingSculpts.delete(requestId);resolve(false);
+          }
+        });
+        if(!saved) throw new Error("Kleidungsfarben konnten nicht gespeichert werden.");
+        await api("/api/companion/renderer/activate",{method:"POST"});
+        addMessage("user",escapeHtml(text)+images.map(image=>`<img class="chat-image" src="${image.dataUrl}" alt="Referenz">`).join(""));
+        addMessage("assistant","Kleidungsfarben angepasst: "+escapeHtml(Object.keys(materials).join(", ")));
+        input.value=""; state.pendingImages=[]; state.pendingImageBytes=0;
+        state.pendingImageGeneration++; renderPendingImage(); autoGrow();
+        setStatus("Kleidungsfarben gespeichert.");
+      } catch(error) { setStatus(error.message || "Kleidungsanpassung fehlgeschlagen."); }
+      finally { referenceShapePending=false; }
+      return;
+    }
+  }
   const directFit = text.toLowerCase() === "/avatar-fit" ||
     /^(?:passe (?:die )?körperproportionen (?:des avatars |meines avatars )?an (?:dieses |das )?bild an|avatar körperproportionen an (?:dieses |das )?bild anpassen|passe (?:das )?aussehen (?:des avatars|meines avatars) an (?:dieses |das )?bild an|(?:fit|match) (?:the )?avatar(?:'s)? (?:body )?(?:proportions|appearance) to (?:this |the )?(?:image|picture))[.!]?$/i.test(text);
   if (directFit) {
@@ -6339,6 +6369,16 @@ function handleCompanionViewerMessage(event) {
     const resolve = pendingStudioScenes.get(message.requestId);
     pendingStudioScenes.delete(message.requestId);
     resolve?.(!!message.ok);
+  }
+  if ((message.event === "outfitChanged" || message.event === "garmentVisibilityChanged") && message.capabilities) {
+    companionCapabilities=message.capabilities;
+    void api("/api/companion/renderer/capabilities",{method:"POST",
+      body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
+  }
+  if (message.event === "materialsChanged") {
+    const resolve=pendingSculpts.get(message.requestId);
+    pendingSculpts.delete(message.requestId);
+    resolve?.(message.ok === true);
   }
   if (message.event === "sculptChanged" || message.event === "skinToneChanged") {
     const resolve = pendingSculpts.get(message.requestId);

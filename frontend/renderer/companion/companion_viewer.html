@@ -1486,10 +1486,10 @@ function handleHostCommand(msg) {
       break;
     }
     case 'setOutfit':
-      postToHost({ event: 'outfitChanged', ok: applyOutfit(msg.outfit), outfit: String(msg.outfit || '') });
+      postToHost({ event: 'outfitChanged', ok: applyOutfit(msg.outfit), outfit: String(msg.outfit || ''), capabilities:getCapabilities() });
       break;
     case 'setGarmentVisibility':
-      postToHost({ event: 'garmentVisibilityChanged', ok: setGarmentVisibility(msg.targets, msg.visible) });
+      postToHost({ event: 'garmentVisibilityChanged', ok: setGarmentVisibility(msg.targets, msg.visible), capabilities:getCapabilities() });
       break;
     case 'wearGarment':
       void wearGarment(msg.record)
@@ -1649,6 +1649,7 @@ function handleHostCommand(msg) {
       characterConfig.Materials ||= {};
       Object.assign(characterConfig.Materials, materials);
       saveCharacterConfig();
+      if(msg.requestId) postToHost({event:'materialsChanged',requestId:msg.requestId,ok:true});
       break;
     }
     case 'setSkinTone': {
@@ -1697,6 +1698,7 @@ function getCapabilities() {
   const morphs = new Set();
   const materials = new Set();
   const garmentMeshes = new Set();
+  const visibleMaterials = new Set();
   vrm.scene.traverse(obj => {
     for (const name of Object.keys(obj.morphTargetDictionary || {})) morphs.add(name);
     if (obj.isMesh) {
@@ -1705,6 +1707,9 @@ function getCapabilities() {
       for (const material of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
         if (material?.name) {
           materials.add(material.name);
+          let visible=material.visible !== false;
+          for(let node=obj;node;node=node.parent) if(node.visible===false) visible=false;
+          if(visible) visibleMaterials.add(material.name);
           if (GARMENT_KEYWORDS.some(keyword => material.name.toLowerCase().includes(keyword))) garmentMeshes.add(material.name);
         }
       }
@@ -1712,7 +1717,7 @@ function getCapabilities() {
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
   const poseBones=[...new Set([...POSE_BONES].map(canonicalPoseBone))].filter(name=>!!motionBoneNode(name)).sort();
-  return { loaded: true, poseBones, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, skinToneAvailable:!!skinToneController?.available, skinTone:characterConfig?.SkinTone || null, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, visibleMaterials:[...visibleMaterials].sort(), poseBones, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, skinToneAvailable:!!skinToneController?.available, skinTone:characterConfig?.SkinTone || null, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.
