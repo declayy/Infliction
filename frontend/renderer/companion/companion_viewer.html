@@ -800,7 +800,7 @@ function motionBoneNode(name) {
 }
 
 const POSE_CHILDREN = {
-  Hips:'Spine', LeftUpperArm:'LeftLowerArm', LeftLowerArm:'LeftHand',
+  Hips:'Spine', Neck:'Head', LeftUpperArm:'LeftLowerArm', LeftLowerArm:'LeftHand',
   RightUpperArm:'RightLowerArm', RightLowerArm:'RightHand',
   LeftUpperLeg:'LeftLowerLeg', LeftLowerLeg:'LeftFoot', LeftFoot:'LeftToes',
   RightUpperLeg:'RightLowerLeg', RightLowerLeg:'RightFoot', RightFoot:'RightToes',
@@ -815,7 +815,8 @@ function bindPoseDirections(frames) {
     const local = child.getWorldPosition(new THREE.Vector3()).sub(origin);
     if (local.lengthSq() < 1e-8) continue;
     local.normalize().applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()).invert());
-    bindings.set(bone.bone, { node, local });
+    const initial = local.clone().applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()));
+    bindings.set(bone.bone, { node, local, initial });
   }
   return bindings;
 }
@@ -834,6 +835,11 @@ function applyMotion(now) {
         node.rotation.copy(pose.rotation);
         node.position.copy(pose.position);
       }
+    }
+    if (activeMotion.keepRoot && activeMotion.rootNode && activeMotion.rootBase && frames.at(-1).root) {
+      const r = frames.at(-1).root;
+      activeMotion.rootNode.position.copy(activeMotion.rootBase).add(
+        new THREE.Vector3(r.x, r.y, r.z).multiplyScalar(activeMotion.rootScale));
     }
     activeMotion = null;
     return;
@@ -863,6 +869,10 @@ function applyMotion(now) {
       if (!binding) continue;
       const target = new THREE.Vector3(from.direction.x, from.direction.y, from.direction.z)
         .lerp(new THREE.Vector3(bone.direction.x, bone.direction.y, bone.direction.z), t).normalize();
+      if (activeMotion.fade > 0) {
+        const f = Math.max(0, Math.min(1, elapsed / activeMotion.fade, (total - elapsed) / activeMotion.fade));
+        target.lerp(binding.initial, 1 - f * f * (3 - 2 * f)).normalize();
+      }
       const world = node.getWorldQuaternion(new THREE.Quaternion());
       const current = binding.local.clone().applyQuaternion(world).normalize();
       const correction = new THREE.Quaternion().setFromUnitVectors(current, target);
@@ -1112,9 +1122,36 @@ function handleHostCommand(msg) {
       }
       break;
     }
+    case 'learnProcedural': {
+      try {
+        const name = String(msg.name || ''), frames = msg.frames;
+        const validVector = v => v && ['x','y','z'].every(axis => Number.isFinite(v[axis]) && Math.abs(v[axis]) <= 4);
+        if (!vrm || !/^[A-Za-z0-9_-]{1,64}$/.test(name) || !Array.isArray(frames) || frames.length < 2 || frames.length > 902 ||
+          !frames.every(f => f.duration === 0.05 && validVector(f.root) && Array.isArray(f.bones) &&
+            f.bones.length > 0 && f.bones.length <= 12 && f.bones.every(b =>
+              Object.hasOwn(POSE_CHILDREN, b.bone) && validVector(b.direction) &&
+              Math.hypot(b.direction.x, b.direction.y, b.direction.z) > 0.5))) {
+          throw new Error('Ungültige Bewegungsdaten oder kein Avatar geladen.');
+        }
+        learnedMotions[name] = { description:String(msg.description || '').slice(0, 400), sourceHeight:1, frames, fade:0.18, keepRoot:true };
+        void persistMotionLibrary(learnedMotions)
+          .then(() => postToHost({ event:'motionLearned', name, source:'procedural', requestId:msg.requestId }))
+          .catch(error => postToHost({ event:'motionSaveError', requestId:msg.requestId, message:String(error?.message || error).slice(0, 300) }));
+      } catch (error) {
+        postToHost({ event:'motionSaveError', requestId:msg.requestId, message:String(error?.message || error).slice(0, 300) });
+      }
+      break;
+    }
     case 'playMotion': {
       const motion = learnedMotions[String(msg.name || '')];
-      if (motion) {
+      if (motion && vrm) {
+        if (activeMotion) {
+          for (const [name, pose] of activeMotion.basePose) {
+            const node = motionBoneNode(name);
+            if (node) { node.rotation.copy(pose.rotation); node.position.copy(pose.position); }
+          }
+          activeMotion = null;
+        }
         const basePose = new Map();
         for (const bone of motion.frames.flatMap(frame => frame.bones || [])) {
           const node = motionBoneNode(bone.bone);
@@ -1127,6 +1164,7 @@ function handleHostCommand(msg) {
         const sourceHeight = Math.max(0.01, Number(motion.sourceHeight) || 1);
         activeMotion = {
           frames: motion.frames, started: performance.now(), basePose, rootNode,
+          fade:Math.max(0, Number(motion.fade) || 0), keepRoot:!!motion.keepRoot,
           poseBindings:bindPoseDirections(motion.frames),
           rootBase:rootNode?.position.clone() || null,
           rootScale:rootNode ? avatarHeight / sourceHeight : 0,

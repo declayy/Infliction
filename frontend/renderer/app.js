@@ -6481,18 +6481,28 @@ async function pollCompanionCommands() {
         const response = id ? await garmentCommand("removeGarment", { id }, task.id) : { ok:false, error:"Kleidungs-ID fehlt." };
         result = response.ok;
         failureReason = response.error || "";
-      } else if (task.command === "avatar.learn_motion") {
-        const motion = validateCompanionMotion(args);
+      } else if (task.command === "avatar.learn_motion" || task.command === "avatar.create_motion") {
+        let motion = null;
+        try {
+          motion = task.command === "avatar.create_motion"
+            ? (await import("./companion/procedural_motion.js")).createProceduralMotion(args)
+            : validateCompanionMotion(args);
+        } catch (error) {
+          failureReason = String(error.message || error);
+        }
         result = !!motion && await new Promise((resolve) => {
           const requestId = task.id;
           const timer = window.setTimeout(() => { pendingMotionSaves.delete(requestId); resolve(false); }, 30000);
           pendingMotionSaves.set(requestId, (saved) => { window.clearTimeout(timer); resolve(saved); });
-          if (!sendCompanionCommand({ cmd: "learnMotion", ...motion, requestId })) {
+          if (!sendCompanionCommand({ cmd: task.command === "avatar.create_motion" ? "learnProcedural" : "learnMotion", ...motion, requestId })) {
             window.clearTimeout(timer);
             pendingMotionSaves.delete(requestId);
             resolve(false);
           }
         });
+        if (result && task.command === "avatar.create_motion" && args.play === true) {
+          result = sendCompanionCommand({ cmd:"playMotion", name:motion.name });
+        }
       } else if (task.command === "avatar.play_motion") {
         result = (companionCapabilities.motions || []).includes(String(args.name || "")) && sendCompanionCommand({ cmd: "playMotion", name: args.name });
       } else if (task.command === "avatar.outfit") {
