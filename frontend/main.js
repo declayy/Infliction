@@ -470,19 +470,27 @@ ipcMain.handle("companion:desktopMode", async (_event, enabled) => {
   return true;
 });
 
-ipcMain.handle("companion:captureScreen", async (event) => {
-  if (!isTrustedAppSender(event.sender)) return { ok: false, error: "Bildschirmaufnahme ist nur aus Infliction verfügbar." };
+ipcMain.handle("companion:captureScreen", async (event, target = "active") => {
+  if (!isTrustedAppSender(event.sender)) return {ok:false,error:"Bildschirmaufnahme ist nur aus Infliction verfügbar."};
+  if (typeof target !== "string" || !/^(active|primary|all|[1-9]\d?)$/.test(target))
+    return {ok:false,error:"Ungültige Monitorauswahl."};
   try {
-    const display = screen.getPrimaryDisplay();
-    const factor = Math.min(1, 1920 / display.size.width, 1080 / display.size.height);
-    const thumbnailSize = { width: Math.max(1, Math.round(display.size.width * factor)), height: Math.max(1, Math.round(display.size.height * factor)) };
-    const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize, fetchWindowIcons: false });
-    const source = sources.find((item) => String(item.display_id) === String(display.id)) || sources[0];
-    if (!source || source.thumbnail.isEmpty()) return { ok: false, error: "Der Bildschirm konnte nicht aufgenommen werden." };
-    return { ok: true, name: `desktop-${Date.now()}.png`, mimeType: "image/png", base64: source.thumbnail.toPNG().toString("base64") };
-  } catch (error) {
-    return { ok: false, error: `Bildschirmaufnahme fehlgeschlagen: ${error.message}` };
-  }
+    const {orderedDisplays,selectDisplays}=require("./screen_displays.cjs");
+    const displays=orderedDisplays(screen.getAllDisplays());
+    const primary=screen.getPrimaryDisplay(), active=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const selected=selectDisplays(displays,target,primary.id,active.id);
+    if(!selected.length || selected.length>8) return {ok:false,error:"Monitorauswahl nicht verfügbar oder zu groß."};
+    const sources=await desktopCapturer.getSources({types:["screen"],thumbnailSize:{width:1920,height:1080},fetchWindowIcons:false});
+    const items=[];
+    for(const display of selected) {
+      const source=sources.find(item=>String(item.display_id)===String(display.id));
+      if(!source || source.thumbnail.isEmpty()) return {ok:false,error:"Ausgewählter Monitor konnte nicht aufgenommen werden."};
+      const index=displays.findIndex(d=>d.id===display.id)+1;
+      const bytes=source.thumbnail.toJPEG(82);
+      items.push({name:`monitor-${index}-${Date.now()}.jpg`,mimeType:"image/jpeg",base64:bytes.toString("base64"),index});
+    }
+    return {ok:true,items,...items[0]};
+  } catch(error) { return {ok:false,error:`Bildschirmaufnahme fehlgeschlagen: ${error.message}`}; }
 });
 
 ipcMain.handle("companion:launchGC", async (event) => {

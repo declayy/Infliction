@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld("infliction", {
   setCompanionDesktopMode: (enabled) => ipcRenderer.invoke("companion:desktopMode", !!enabled),
   setCompanionMouseInteractive: (interactive) => ipcRenderer.invoke("companion:mouseInteractive", !!interactive),
   launchGustavosCompanion: () => ipcRenderer.invoke("companion:launchGC"),
-  captureCompanionScreen: () => ipcRenderer.invoke("companion:captureScreen"),
+  captureCompanionScreen: (target = "active") => ipcRenderer.invoke("companion:captureScreen", String(target)),
   onCompanionResumeCommands: (callback) => ipcRenderer.on("companion:resumeCommands", () => callback()),
   openExternal: (url) => ipcRenderer.invoke("shell:openExternal", url),
   platform: process.platform,

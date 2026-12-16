@@ -525,3 +525,14 @@ notifications while Infliction is running. Overdue reminders are delivered
 after the next launch. Repeating reminders skip missed intervals.
 Delivery is retried after a lease expires if notification submission fails.
 Operating-system notification settings may suppress display.
+
+### Explicit screen requests
+
+In chat or by voice, ask “Was siehst du auf meinem Bildschirm?” to capture
+the display containing the cursor. Ask “Analysiere Monitor 2” or use
+`/screen primary`, `/screen active` or `/screen all` for other displays.
+Monitor numbers follow the desktop layout from left to right, then top to
+bottom. Up to eight captures can be attached within the existing image
+limits. The local vision model receives the captures with the prompt.
+Capture errors leave the prompt available for retry. There is no background
+screen polling. Electron monitor capture requires a live desktop session.

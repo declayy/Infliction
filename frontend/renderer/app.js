@@ -2373,6 +2373,36 @@ async function sendMessage(options = {}) {
   const input = $("#input");
   hideSlashMenu();
   const text = input.value.trim();
+  let screenContext = "";
+  if (!state.busy && window.infliction?.captureCompanionScreen) {
+    const { screenIntent } = await import("./screen_reference.js");
+    const intent = screenIntent(text);
+    if (intent) {
+      referenceShapePending = true;
+      const originalImages = state.pendingImages;
+      try {
+        setStatus("Angeforderte Bildschirme werden aufgenommen …");
+        const capture = await window.infliction.captureCompanionScreen(intent.target);
+        if (!capture?.ok || !Array.isArray(capture.items)) throw new Error(capture?.error || "Aufnahme fehlgeschlagen.");
+        if (input.value.trim() !== text || state.pendingImages !== originalImages || state.transitioning)
+          throw new Error("Eingabe wurde während der Aufnahme geändert. Bitte erneut senden.");
+        const items = capture.items;
+        const sizes = items.map(item => Math.floor(item.base64.length * 3 / 4) - (item.base64.endsWith("==") ? 2 : item.base64.endsWith("=") ? 1 : 0));
+        if (originalImages.length + (state.pendingImageLoads || 0) + items.length > 8 ||
+            state.pendingImageBytes + sizes.reduce((a,b)=>a+b,0) > 32*1024*1024 || sizes.some(n=>n>8*1024*1024))
+          throw new Error("Zu viele oder zu große Bildschirmaufnahmen.");
+        items.forEach((item,index) => {
+          const order = Math.max(state.pendingNextImageOrder || 0, originalImages.length + (state.pendingImageLoads || 0));
+          state.pendingNextImageOrder = order + 1;
+          originalImages.push({name:item.name,mimeType:item.mimeType,data:item.base64,
+            dataUrl:"data:"+item.mimeType+";base64,"+item.base64,size:sizes[index],order});
+          state.pendingImageBytes += sizes[index];
+        });
+        screenContext = " Bildschirmaufnahmen in Anhangsreihenfolge: " + items.map(item => "Monitor " + item.index).join(", ") + ". Beschreibe oder analysiere die angeforderten Aufnahmen.";
+      } catch (error) { setStatus(error.message || "Bildschirmaufnahme fehlgeschlagen."); return; }
+      finally { referenceShapePending = false; }
+    }
+  }
   const images = state.pendingImages || [];
   if (!images.length && /^(?:\/setting\s|setze\s|set\s)/i.test(text)) {
     const { parseNumericSetting } = await import("./setting_commands.js");
@@ -2427,6 +2457,7 @@ async function sendMessage(options = {}) {
     ? (images.length > 1 ? `${text}\n\nDie angehängten Referenzbilder sind in der ausgewählten Reihenfolge nummeriert. Berücksichtige sie gemeinsam für das Aussehen oder zeitlich für Bewegungen, je nach Auftrag.` : text)
     : (images.length > 1 ? "Analysiere die angehängten Referenzbilder in der angegebenen Reihenfolge." : "Analysiere das angehängte Bild.");
   const displayMessage = messageText;
+  if (screenContext) messageText += "\n" + screenContext;
   if (state.transitioning) {
     setStatus("Bitte warte, bis der Wechsel abgeschlossen ist.");
     return;
