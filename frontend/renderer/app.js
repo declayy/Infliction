@@ -5957,6 +5957,7 @@ let companionBlobUrl = null;
 let companionModelLoadRequested = false;
 let companionCapabilities = { loaded: false, morphs: [], materials: [], expressions: [], outfits: [], motions: [] };
 const pendingAvatarGenerations = new Map();
+const pendingMotionSaves = new Map();
 function sendCompanionCommand(command) {
   const frame = $("#companionViewer");
   if (!frame?.contentWindow) return false;
@@ -6015,13 +6016,28 @@ function handleCompanionViewerMessage(event) {
     const status = $("#companionStatus");
     if (status) { status.textContent = `VRM konnte nicht geladen werden: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
   }
-  if (message.event === "motionLearned" && message.source === "bvh") {
+  if (message.event === "motionLearned") {
     companionCapabilities.motions = [...new Set([...(companionCapabilities.motions || []), message.name])];
+    const pending = message.requestId ? pendingMotionSaves.get(message.requestId) : null;
+    if (message.requestId && pending) {
+      pendingMotionSaves.delete(message.requestId);
+    }
     const refs = $("#companionStudioRefs");
-    if (refs) refs.textContent = `BVH-Bewegung „${message.name}“ gelernt · ${message.frames} Keyframes · ${message.bones} Bones`;
+    if (refs && message.source === "bvh") refs.textContent = `BVH-Bewegung „${message.name}“ gelernt · ${message.frames} Keyframes · ${message.bones} Bones`;
     const status = $("#companionStatus");
-    if (status) { status.textContent = `Bewegung „${message.name}“ ist per Prompt/Voice abspielbar.`; status.classList.add("online"); }
-    void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ ...companionCapabilities, viewerReady: true }) }).catch(() => {});
+    if (status) { status.textContent = `Bewegung „${message.name}“ wurde gespeichert und ist per Prompt/Voice abspielbar.`; status.classList.add("online"); }
+    void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ ...companionCapabilities, viewerReady: true }) })
+      .catch(() => {})
+      .finally(() => pending?.(true));
+  }
+  if (message.event === "motionSaveError") {
+    if (message.requestId && pendingMotionSaves.has(message.requestId)) {
+      const pending = pendingMotionSaves.get(message.requestId);
+      pendingMotionSaves.delete(message.requestId);
+      pending(false);
+    }
+    const status = $("#companionStatus");
+    if (status) { status.textContent = `Bewegung „${message.name || ""}“ konnte nicht dauerhaft gespeichert werden: ${message.message || "Speicherfehler"}`; status.classList.add("err"); }
   }
   if (message.event === "motionImportError") {
     const status = $("#companionStatus");
@@ -6256,7 +6272,16 @@ async function pollCompanionCommands() {
         if (result) sendCompanionCommand({ cmd: "setGarmentVisibility", targets, visible: args.visible });
       } else if (task.command === "avatar.learn_motion") {
         const motion = validateCompanionMotion(args);
-        result = !!motion && sendCompanionCommand({ cmd: "learnMotion", ...motion });
+        result = !!motion && await new Promise((resolve) => {
+          const requestId = task.id;
+          const timer = window.setTimeout(() => { pendingMotionSaves.delete(requestId); resolve(false); }, 30000);
+          pendingMotionSaves.set(requestId, (saved) => { window.clearTimeout(timer); resolve(saved); });
+          if (!sendCompanionCommand({ cmd: "learnMotion", ...motion, requestId })) {
+            window.clearTimeout(timer);
+            pendingMotionSaves.delete(requestId);
+            resolve(false);
+          }
+        });
       } else if (task.command === "avatar.play_motion") {
         result = (companionCapabilities.motions || []).includes(String(args.name || "")) && sendCompanionCommand({ cmd: "playMotion", name: args.name });
       } else if (task.command === "avatar.outfit") {
