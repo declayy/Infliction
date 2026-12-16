@@ -1,5 +1,6 @@
 const {app,BrowserWindow}=require('electron');
 app.whenReady().then(async()=>{
+ if(process.env.INFLICTION_OFFLINE_SMOKE==='1') require('electron').session.defaultSession.webRequest.onBeforeRequest((details,callback)=>{const u=new URL(details.url);callback({cancel:['http:','https:'].includes(u.protocol)&&u.hostname!=='127.0.0.1'});});
  const win=new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false}});
  await win.loadURL('http://127.0.0.1:18761/test');
  const timer=setInterval(async()=>{

@@ -1,11 +1,11 @@
 import * as THREE from './js/three.module.js';
 import {decodePack} from './vendor/mhx2/ara-pack.js';
 
-const ASSETS='https://cdn.jsdelivr.net/npm/ara3d-data@1.3.0/assets/';
+const ASSETS=new URL('./vendor/ara3d/data/',import.meta.url);
 const variants=new Set(['penis','penis2','vulva','vulva2']);
 let basePromise;
 function loadBase() {
-  if (!basePromise) basePromise=fetch(ASSETS+'base.pack').then(r=>{
+  if (!basePromise) basePromise=fetch(new URL('base.pack',ASSETS)).then(r=>{
     if(!r.ok) throw new Error('Körperdaten konnten nicht geladen werden.');
     return r.arrayBuffer();
   }).then(b=>decodePack(new Uint8Array(b))).catch(e=>{basePromise=null;throw e;});

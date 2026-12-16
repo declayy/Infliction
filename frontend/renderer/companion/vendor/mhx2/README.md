@@ -6,8 +6,8 @@ The pack decoder comes from [Ara 3D Gen](https://github.com/TuriaArt/3d-gen-TU/t
 
 The adapter matches MakeHuman UV corners to the generated Ara skin, fits the proxy, transfers bone weights and replaces the corresponding skin triangles. Shape adjustments preserve the attachment boundary. The generator combines a complete body with the requested clothing and exports a rigged GLB. The saved GLB contains the anatomical mesh.
 
-The first use requires access to the Ara base pack on jsDelivr. The current adapter expects an adult Ara character in medium detail and A-pose. Imported third-party models are unaffected.
+The Ara base pack is bundled locally with the generator data. The current adapter expects an adult Ara character in medium detail and A-pose. Imported third-party models are unaffected.
 
-Run `npm run test:anatomy` from the frontend directory on Windows to exercise all four variants, skin deformation and GLB round trips in Electron. The test requires network access to the Ara data CDN.
+Run `npm run test:anatomy` from the frontend directory on Windows to exercise all four variants, skin deformation and GLB round trips in Electron. The test uses the bundled Ara data.
 
 To rebuild `ara-pack.js`, install esbuild 0.28.2 and fflate 0.8.4 in a temporary directory, set NODE_PATH to that directory's node_modules and bundle `source/entry.ts` with esbuild using ESM output and the browser platform.

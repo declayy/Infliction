@@ -46,3 +46,7 @@ Thumbs.db
 
 # Locally published optional GC runtime
 frontend/vendor/gc-runtime/
+
+# Bundled Ara generator assets
+!/frontend/renderer/companion/vendor/ara3d/data/
+!/frontend/renderer/companion/vendor/ara3d/data/**

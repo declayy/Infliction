@@ -2288,7 +2288,7 @@ var B = { version: "1.3.0" }, V = {
 			"jet"
 		]
 	}
-}, H = `https://cdn.jsdelivr.net/npm/ara3d-data@${B.version}/assets/`, te = V.presets, ne = V.animations, re = V.props, ie = V.rides, U = Object.keys(V.expressions), W = V.faceShapes.filter((e) => e.startsWith("viseme_")), G = V.faceShapes, K, q = 1, J = /* @__PURE__ */ new Map();
+}, H = new URL('./data/', import.meta.url).href, te = V.presets, ne = V.animations, re = V.props, ie = V.rides, U = Object.keys(V.expressions), W = V.faceShapes.filter((e) => e.startsWith("viseme_")), G = V.faceShapes, K, q = 1, J = /* @__PURE__ */ new Map();
 function ae() {
 	return K || (K = new u(), K.onmessage = ({ data: e }) => {
 		let t = J.get(e.id);
