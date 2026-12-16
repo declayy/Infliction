@@ -518,6 +518,11 @@ function animateBlink(dt) {
   }
 }
 
+function motionBoneNode(name) {
+  const vrmName = String(name || '').replace(/^[A-Z]/, letter => letter.toLowerCase());
+  return vrm?.humanoid?.getNormalizedBoneNode(vrmName) || genericBones.get(name);
+}
+
 function applyMotion(now) {
   if (!vrm || !activeMotion) return;
   const elapsed = (now - activeMotion.started) / 1000;
@@ -525,21 +530,29 @@ function applyMotion(now) {
   const times = [0];
   for (let i = 1; i < frames.length; i++) times[i] = times[i - 1] + Math.max(0.01, Number(frames[i - 1].duration) || 0.5);
   const total = times[times.length - 1] + Math.max(0.01, Number(frames.at(-1).duration) || 0.5);
-  if (elapsed >= total) { activeMotion = null; return; }
+  if (elapsed >= total) {
+    for (const [name, rotation] of activeMotion.basePose) {
+      const node = motionBoneNode(name);
+      if (node) node.rotation.copy(rotation);
+    }
+    activeMotion = null;
+    return;
+  }
   let index = 0;
   while (index < frames.length - 2 && elapsed > times[index + 1]) index++;
   const a = frames[index], b = frames[index + 1] || a;
   const t = Math.max(0, Math.min(1, (elapsed - times[index]) / Math.max(0.01, times[index + 1] - times[index])));
   const bonesA = new Map((a.bones || []).map((bone) => [bone.bone, bone]));
   for (const bone of b.bones || []) {
-    const vrmName = String(bone.bone || '').replace(/^[A-Z]/, letter => letter.toLowerCase());
-    const node = vrm.humanoid?.getNormalizedBoneNode(vrmName) || genericBones.get(bone.bone);
+    const node = motionBoneNode(bone.bone);
     if (!node) continue;
     const from = bonesA.get(bone.bone) || bone;
     const blend = Math.max(0, Math.min(1, Number(bone.blend ?? 1)));
     for (const axis of ['x', 'y', 'z']) {
-      const angle = (Number(from[axis]) + (Number(bone[axis]) - Number(from[axis])) * t) * Math.PI / 180;
-      node.rotation[axis] += (angle - node.rotation[axis]) * blend;
+      const delta = (Number(from[axis]) + (Number(bone[axis]) - Number(from[axis])) * t) * Math.PI / 180;
+      const base = activeMotion.basePose.get(bone.bone)?.[axis] || 0;
+      const target = base + delta;
+      node.rotation[axis] += (target - node.rotation[axis]) * blend;
     }
   }
 }
@@ -669,7 +682,14 @@ function handleHostCommand(msg) {
     }
     case 'playMotion': {
       const motion = learnedMotions[String(msg.name || '')];
-      if (motion) activeMotion = { frames: motion.frames, started: performance.now() };
+      if (motion) {
+        const basePose = new Map();
+        for (const bone of motion.frames.flatMap(frame => frame.bones || [])) {
+          const node = motionBoneNode(bone.bone);
+          if (node && !basePose.has(bone.bone)) basePose.set(bone.bone, node.rotation.clone());
+        }
+        activeMotion = { frames: motion.frames, started: performance.now(), basePose };
+      }
       break;
     }
     case 'setMaterial': {
