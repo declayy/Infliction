@@ -764,7 +764,8 @@ function handleHostCommand(msg) {
         const rootTrack = clip.tracks.find(track => track.name === `${sourceRoot?.name}.position`);
         const boneNames = [...new Set(tracks.map(item => item.bone))];
         if (!boneNames.length) throw new Error('Keine unterstützten Humanoid-Bones in der BVH-Datei gefunden.');
-        const frameCount = Math.min(10, Math.max(2, Math.ceil(clip.duration * 4)));
+        if (clip.duration > 60) throw new Error('BVH-Clips dürfen höchstens 60 Sekunden lang sein.');
+        const frameCount = Math.min(120, Math.max(2, Math.ceil(clip.duration * 24) + 1));
         const frames = [];
         const rootStart = rootTrack ? Array.from(rootTrack.createInterpolant().evaluate(0)) : null;
         for (let frameIndex = 0; frameIndex < frameCount; frameIndex += 1) {
