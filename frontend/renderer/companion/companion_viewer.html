@@ -246,6 +246,7 @@ function applyOutfit(name) {
   });
   selectedOutfit = key;
   localStorage.setItem('inflictionCompanionOutfit', key);
+  applyStoredGarmentVisibility();
   return true;
 }
 
