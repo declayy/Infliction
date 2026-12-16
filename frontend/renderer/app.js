@@ -2280,7 +2280,9 @@ function loadImageFile(file, order = state.pendingImages.length) {
   reader.readAsDataURL(file);
 }
 
+let referenceShapePending = false;
 async function sendMessage() {
+  if (referenceShapePending) return;
   const input = $("#input");
   hideSlashMenu();
   const text = input.value.trim();
@@ -2303,9 +2305,10 @@ async function sendMessage() {
       return;
     }
   }
-  const messageText = text
+  let messageText = text
     ? (images.length > 1 ? `${text}\n\nDie angehängten Referenzbilder sind in der ausgewählten Reihenfolge nummeriert; nutze diese Reihenfolge für den Bewegungsablauf.` : text)
     : (images.length > 1 ? "Analysiere die angehängten Referenzbilder in der angegebenen Reihenfolge." : "Analysiere das angehängte Bild.");
+  const displayMessage = messageText;
   if (state.transitioning) {
     setStatus("Bitte warte, bis der Wechsel abgeschlossen ist.");
     return;
@@ -2323,10 +2326,33 @@ async function sendMessage() {
     return;
   }
 
+  const wantsReferenceShape = images.length === 1
+    && /avatar|character|figur/i.test(text)
+    && /aussehen|appearance|look|körper|body|proportion|bild|photo|picture|reference|referenz/i.test(text)
+    && /anpass|änder|aender|mach|wie|match|resembl|copy|change|fit|create|make|erstell|generier/i.test(text);
+  if (wantsReferenceShape) {
+    referenceShapePending = true;
+    setStatus("Referenzproportionen werden lokal geschätzt …");
+    try {
+      const { analyzeReference } = await import("./companion/reference_shape.js");
+      const shape = await analyzeReference(images[0].dataUrl);
+      if (shape) {
+        messageText += "\n\nLokale, unsichere 2D-Pose-Schätzung der Referenz: " + JSON.stringify(shape)
+          + ". Nutze die Ara-Modifikatoren als Startwerte für avatar.generate, sofern die gewünschte Änderung diese Proportionen betrifft. "
+          + "Erhalte andere Einstellungen und berücksichtige Perspektive sowie die eigentliche Nutzerbeschreibung.";
+      }
+    } catch (error) {
+      uiNote("Lokale Proportionsschätzung nicht verfügbar: " + (error?.message || String(error)));
+    } finally { referenceShapePending = false; }
+    if (state.pendingImages !== images || input.value.trim() !== text) {
+      setStatus("Eingabe wurde während der Bildanalyse geändert. Bitte erneut senden.");
+      return;
+    }
+  }
   input.value = "";
   autoGrow();
   const imageMarkup = images.map((image) => `<img class="chat-image" src="${image.dataUrl}" alt="${escapeHtml(image.name)}">`).join("");
-  addMessage("user", escapeHtml(messageText).replace(/\n/g, "<br>") + imageMarkup);
+  addMessage("user", escapeHtml(displayMessage).replace(/\n/g, "<br>") + imageMarkup);
   const userEntry = { role: "user", content: messageText };
   if (images.length) userEntry.images = images.map((image) => image.data);
   state.history.push(userEntry);

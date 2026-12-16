@@ -46,7 +46,7 @@ function waitForVideo(video, event) {
   });
 }
 
-async function createLandmarker(runningMode) {
+export async function createLandmarker(runningMode) {
   const fileset = await FilesetResolver.forVisionTasks(wasmPath);
   return PoseLandmarker.createFromOptions(fileset, {
     baseOptions:{ modelAssetPath:modelPath, delegate:'CPU' }, runningMode, numPoses:1,

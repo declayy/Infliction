@@ -237,3 +237,17 @@ from https://github.com/ggml-org/whisper.cpp and
 https://huggingface.co/ggerganov/whisper.cpp. Audio is processed locally and
 temporary files are removed after transcription. Microphone permission is
 required. Voice output and continuous wake-word detection are separate features.
+
+## Reference-based body proportions
+
+When a prompt explicitly asks to change an avatar's appearance and has one
+reference image attached, the renderer also estimates visible body proportions
+locally. It supplies bounded Ara modifier suggestions to the agent alongside
+the image. The agent can use these values with `avatar.generate` while
+preserving other character settings.
+
+The estimate requires visible shoulders and hips in a roughly frontal pose.
+It uses projected landmark distances, so perspective, clothing and bent or
+occluded limbs can bias the suggested values. It cannot infer hidden anatomy,
+surface detail or clothing geometry. Two unit tests cover modifier bounds and
+rejection of occluded or sideways references.
