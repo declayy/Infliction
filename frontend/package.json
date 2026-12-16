@@ -49,7 +49,8 @@
       "package.json",
       "assets/**/*",
       "renderer/**/*",
-      "gc_runtime.cjs"
+      "gc_runtime.cjs",
+      "reminder_delivery.cjs"
     ],
     "extraResources": [
       {

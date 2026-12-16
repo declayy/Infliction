@@ -2,7 +2,7 @@
  * INFLICTION - Electron Hauptprozess
  * Startet das Python-Backend und öffnet das Editor-Fenster.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, session, desktopCapturer } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, session, desktopCapturer, Notification } = require("electron");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -10,6 +10,7 @@ const net = require("net");
 const http = require("http");
 const crypto = require("crypto");
 const { bundledGcRuntime } = require("./gc_runtime.cjs");
+const { deliverReminders } = require("./reminder_delivery.cjs");
 const { stopBackendBeforeQuit } = require("./backend_shutdown.cjs");
 
 let BACKEND_PORT = process.env.INFLICTION_PORT || "8377";
@@ -560,6 +561,22 @@ if (hasInstanceLock) app.whenReady().then(async () => {
   if (process.platform === "win32") app.setAppUserModelId("com.infliction.desktop");
   startBackend();
   createWindow();
+  let deliveringReminders = false;
+  const pollReminders = async () => {
+    if (deliveringReminders || !Notification.isSupported()) return;
+    deliveringReminders = true;
+    try {
+      await deliverReminders({url:BACKEND_URL, token:BACKEND_TOKEN, notify: text => {
+        new Notification({title:"Infliction · Companion", body:text}).show();
+        return true;
+      }});
+    } catch (_) { /* Backend may still be starting. */ }
+    finally { deliveringReminders = false; }
+  };
+  const reminderTimer = setInterval(pollReminders, 15000);
+  reminderTimer.unref();
+  void pollReminders();
+  app.once("before-quit", () => clearInterval(reminderTimer));
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

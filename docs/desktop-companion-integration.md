@@ -512,3 +512,16 @@ companion sessions. The selected model receives recalled facts, including
 when a remote provider is selected. Recall is lexical and may miss synonyms.
 Memory context is stripped from stored system messages. Explicit tool results
 can remain in the project's chat history.
+
+### Desktop reminders
+
+Companion prompts can create, list and delete reminders through
+`companion_control` actions `reminder_add`, `reminder_list` and
+`reminder_delete`. Add uses `text`, an ISO-8601 `due` timestamp with
+timezone and optional `repeat_seconds`. Delete uses the reminder ID.
+The agent receives the current local time for interpreting relative requests.
+Reminders are encrypted in the vault and delivered as native desktop
+notifications while Infliction is running. Overdue reminders are delivered
+after the next launch. Repeating reminders skip missed intervals.
+Delivery is retried after a lease expires if notification submission fails.
+Operating-system notification settings may suppress display.
