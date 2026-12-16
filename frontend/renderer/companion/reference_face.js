@@ -37,6 +37,42 @@ export function estimateFace(points, width, height) {
   };
 }
 
+// Measure a near-profile silhouette in the face's own upright coordinate
+// system. Frontal faces cannot provide reliable projection measurements.
+export function estimateFaceProfile(points, width, height) {
+  const ids=[10,152,33,263,1,13,14];
+  if(!Array.isArray(points)||!width||!height||!ids.every(i=>points[i] &&
+    Number.isFinite(points[i].x)&&Number.isFinite(points[i].y))) return null;
+  const p=i=>[points[i].x*width,points[i].y*height], top=p(10), bottom=p(152);
+  const axis=[bottom[0]-top[0],bottom[1]-top[1]], size=Math.hypot(...axis);
+  if(size<35) return null;
+  const up=axis.map(v=>v/size), across=[-up[1],up[0]];
+  const local=i=>{const d=[p(i)[0]-top[0],p(i)[1]-top[1]];
+    return [d[0]*across[0]+d[1]*across[1],(d[0]*up[0]+d[1]*up[1])/size];};
+  if(Math.hypot(p(33)[0]-p(263)[0],p(33)[1]-p(263)[1])/size>.68) return null;
+  const nose=local(1), upper=local(13), lower=local(14);
+  if(nose[1]<.3||nose[1]>.8||Math.abs(nose[0])/size<.06) return null;
+  const sign=Math.sign(nose[0]);
+  const lip=[(upper[0]+lower[0])/2,(upper[1]+lower[1])/2];
+  if(lip[1]<=nose[1] || lip[1]>=.93) return null;
+  return {
+    noseProjection:sign*nose[0]/size,
+    lipsProjection:sign*lip[0]/size,
+    chinProjection:-sign*lip[0]/lip[1]/size
+  };
+}
+
+// Start values for a new Ara character when no existing mesh is available
+// for direct comparison. The neutral values are approximate.
+export function profileCharacterEstimate(profile) {
+  if(!profile) return null;
+  return {modifiers:{
+    'nose/nose-scale-depth':bounded((profile.noseProjection-.08)*5),
+    'mouth/mouth-trans:backward|forward':bounded((profile.lipsProjection-.025)*8),
+    'chin/chin-prominent':bounded((profile.chinProjection+.04)*6)
+  },ratios:{...profile}};
+}
+
 export async function createFaceLandmarker() {
   const fileset = await FilesetResolver.forVisionTasks(wasmPath);
   return FaceLandmarker.createFromOptions(fileset, {
@@ -47,6 +83,10 @@ export async function createFaceLandmarker() {
 
 export async function analyzeFace(image, existingTask) {
   const task = existingTask || await createFaceLandmarker();
-  try { return estimateFace(task.detect(image).faceLandmarks?.[0], image.width, image.height); }
+  try {
+    const points=task.detect(image).faceLandmarks?.[0];
+    return profileCharacterEstimate(estimateFaceProfile(points,image.width,image.height))
+      || estimateFace(points,image.width,image.height);
+  }
   finally { if (!existingTask) task.close(); }
 }

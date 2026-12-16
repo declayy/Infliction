@@ -1,5 +1,5 @@
 import {createLandmarker} from './pose_capture.js';
-import {createFaceLandmarker, estimateFace} from './reference_face.js';
+import {createFaceLandmarker, estimateFace, estimateFaceProfile} from './reference_face.js';
 
 const median = values => {
   const sorted=[...values].sort((a,b)=>a-b), n=sorted.length;
@@ -89,8 +89,11 @@ export async function analyzeSculptImages(dataUrls) {
           }
         }
         if (face) {
-          const measured=estimateFace(face.detect(image).faceLandmarks?.[0],image.width,image.height);
-          if (measured) {
+          const points=face.detect(image).faceLandmarks?.[0];
+          const profile=estimateFaceProfile(points,image.width,image.height);
+          const measured=profile ? null : estimateFace(points,image.width,image.height);
+          if (profile) Object.assign(values,profile);
+          else if (measured) {
             values.noseWidth=measured.ratios.noseWidthToFace;
             values.lipsWidth=measured.ratios.mouthWidthToFace;
             values.cheeksWidth=measured.ratios.faceWidthToHeight;
@@ -106,7 +109,7 @@ export async function analyzeSculptImages(dataUrls) {
 }
 
 // Compare the current avatar render and reference with the same detector.
-// Only visible widths are changed. Depth is deliberately left unchanged.
+// Widths and profile projections are fitted only when measured in the reference.
 export function sculptFromMeasurements(target, current, previous, supported) {
   const mapping={chestDepth:['chest','depth'],waistDepth:['waist','depth'],hipsDepth:['hips','depth'],
     chestWidth:['chest','width'],waistWidth:['waist','width'],hipsWidth:['hips','width'],
@@ -120,6 +123,12 @@ export function sculptFromMeasurements(target, current, previous, supported) {
     const delta=clamp((target[key]/current[key]-1)*2.5,-.65,.65);
     if (Math.abs(delta)<.025) continue;
     regions[region]={...regions[region],[field]:clamp((previous?.[region]?.[field] || 0)+delta,-1,1)};
+  }
+  for (const [key,region] of [['noseProjection','nose'],['lipsProjection','lips'],['chinProjection','jaw']]) {
+    if(!supported.includes(region)||!Number.isFinite(target[key])||!Number.isFinite(current[key])) continue;
+    const delta=clamp((target[key]-current[key])*18,-.65,.65);
+    if(Math.abs(delta)<.025) continue;
+    regions[region]={...regions[region],front:clamp((previous?.[region]?.front || 0)+delta,-1,1)};
   }
   return Object.keys(regions).length ? {regions} : null;
 }

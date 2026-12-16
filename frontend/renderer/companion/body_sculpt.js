@@ -182,6 +182,17 @@ export function measureSculptGeometry(bones, bodyPoints, facePoints) {
     const size=sub(max,min), cx=(min[0]+max[0])/2;
     if (size.every(v=>v>1e-5)) {
       result.cheeksWidth=size[0]/size[1];
+      const frontAt=t=>{
+        const row=face.filter(p=>Math.abs(p[1]-(min[1]+size[1]*t))<size[1]*.035 && Math.abs(p[0]-cx)<size[0]*.1);
+        return row.length>=4 ? range(row.map(p=>p[2]))[1] : null;
+      };
+      const forehead=frontAt(.85), chin=frontAt(.1), nose=frontAt(.47), lips=frontAt(.27);
+      if(forehead!==null && chin!==null && nose!==null && lips!==null) {
+        const baseline=t=>chin+(forehead-chin)*(t-.1)/.75;
+        result.noseProjection=(nose-baseline(.47))/size[1];
+        result.lipsProjection=(lips-baseline(.27))/size[1];
+        result.chinProjection=(chin-(forehead+(lips-forehead)*(.1-.85)/(.27-.85)))/size[1];
+      }
       for (const [key,t,limit] of [['noseWidth',.47,.22],['lipsWidth',.27,.33]]) {
         const row=face.filter(p=>Math.abs(p[1]-(min[1]+size[1]*t))<size[1]*.035 && Math.abs(p[0]-cx)<size[0]*limit);
         if (row.length<8) continue;

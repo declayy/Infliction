@@ -397,7 +397,13 @@ With no avatar loaded, the command can generate an Ara avatar from
 estimated proportions.
 ### Profile reference fitting
 
-Reference fitting can combine frontal widths with torso depths estimated from side-view silhouettes. The local pose detector checks the shoulder orientation in world coordinates before interpreting a silhouette as a profile. Depth changes are applied to the existing chest, waist and hip geometry and saved with the avatar. Clothing, perspective and occlusion can distort estimates. Facial profile reconstruction remains unsupported. Anatomical topology can be added to generated Ara avatars as described below.
+Reference fitting can combine frontal widths with torso depths estimated from side-view silhouettes. The local pose detector checks the shoulder orientation in world coordinates before interpreting a silhouette as a profile. Depth changes are applied to the existing chest, waist and hip geometry and saved with the avatar. Clothing, perspective and occlusion can distort estimates. Anatomical topology can be added to generated Ara avatars as described below.
+
+Near-profile face landmarks also provide estimates of nose, lip and chin
+projection. Existing avatars receive bounded geometry adjustments. New Ara
+characters receive approximate starting modifiers. Front and profile images
+can be combined. Perspective and landmark uncertainty affect these estimates,
+and they do not reconstruct an exact facial surface.
 
 ### Anatomical topology in generated avatars
 
