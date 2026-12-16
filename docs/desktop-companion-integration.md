@@ -482,3 +482,19 @@ values, starting at neutral. Set `repeat` to 1–8 to repeat the sequence
 within a 60-second total. Optional root offsets are cumulative in avatar
 height units and accumulate across repetitions. Use `avatar.play_motion`
 with the saved name to play it. Facial results depend on the avatar rig.
+
+### Bundling the GustavosCompanion runtime
+
+The optional Windows package can include a published GC WPF application and
+its Unity player. Publish the WPF app with its assets and place the complete
+Unity build in its `UnityPlayer` subdirectory. The staging command checks for
+`GustavosCompanion.exe`, `UnityPlayer/GustavosCompanion3D.exe` and
+`UnityPlayer/GustavosCompanion3D_Data`.
+
+From `frontend`, run `npm run stage:gc -- "C:\path\to\publish"`, then
+`npm run dist:gc` or `npm run dist:dir:gc`. Infliction discovers the bundled
+runtime automatically. A separately selected executable remains available
+when no bundled runtime is present. Staging refuses to overwrite an existing
+directory. Building GC itself requires .NET 10 and the Unity Editor with the
+project's packages. A real GC publish and packaged launch have not been
+verified in this environment.

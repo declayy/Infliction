@@ -19,7 +19,10 @@
     "backend": "python backend/server.py",
     "build:backend": "python ../backend/build_exe.py",
     "dist": "npm run build:backend && electron-builder --win portable",
-    "dist:dir": "npm run build:backend && electron-builder --win dir"
+    "dist:dir": "npm run build:backend && electron-builder --win dir",
+    "stage:gc": "node scripts/stage-gc-runtime.cjs",
+    "dist:gc": "npm run build:backend && electron-builder --config electron-builder.gc.cjs --win portable",
+    "dist:dir:gc": "npm run build:backend && electron-builder --config electron-builder.gc.cjs --win dir"
   },
   "devDependencies": {
     "electron": "^45.3.4",
@@ -45,7 +48,8 @@
       "preload.js",
       "package.json",
       "assets/**/*",
-      "renderer/**/*"
+      "renderer/**/*",
+      "gc_runtime.cjs"
     ],
     "extraResources": [
       {

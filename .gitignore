@@ -43,3 +43,6 @@ data/
 b
 Thumbs.db
 .DS_Store
+
+# Locally published optional GC runtime
+frontend/vendor/gc-runtime/

@@ -9,6 +9,7 @@ const fs = require("fs");
 const net = require("net");
 const http = require("http");
 const crypto = require("crypto");
+const { bundledGcRuntime } = require("./gc_runtime.cjs");
 const { stopBackendBeforeQuit } = require("./backend_shutdown.cjs");
 
 let BACKEND_PORT = process.env.INFLICTION_PORT || "8377";
@@ -490,10 +491,11 @@ ipcMain.handle("companion:launchGC", async (event) => {
   const existing = await probeGustavosCompanion();
   if (existing?.service === "GustavosCompanion") return { ok: true, running: true, ready: !!existing.connected };
   const configPath = path.join(app.getPath("userData"), "gustavos-companion-runtime.json");
-  let executable = null;
+  const bundled = bundledGcRuntime(process.resourcesPath, PACKAGED ? null : __dirname);
+  let executable = bundled?.executable || null;
   try {
     const saved = JSON.parse(await fs.promises.readFile(configPath, "utf8"));
-    if (typeof saved.path === "string" && path.extname(saved.path).toLowerCase() === ".exe") executable = saved.path;
+    if (!executable && typeof saved.path === "string" && path.extname(saved.path).toLowerCase() === ".exe") executable = saved.path;
   } catch (_) { /* no saved GC runtime path */ }
   if (!executable || !fs.existsSync(executable)) {
     const owner = liveMainWindow();
