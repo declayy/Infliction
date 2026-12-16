@@ -2281,9 +2281,9 @@ function loadImageFile(file, order = state.pendingImages.length) {
 }
 
 let referenceShapePending = false;
-async function fitAvatarFromReference(image) {
-  const { analyzeReference } = await import("./companion/reference_shape.js");
-  const shape = await analyzeReference(image.dataUrl);
+async function fitAvatarFromReference(images) {
+  const { analyzeReferences } = await import("./companion/reference_shape.js");
+  const shape = await analyzeReferences(images.map(image => image.dataUrl));
   if (!shape) throw new Error("Für die Schätzung muss das Gesicht oder der Oberkörper frontal und ausreichend groß sichtbar sein.");
   setStatus("Avatar wird mit den geschätzten Proportionen erzeugt …");
   const requestId = "reference-" + Date.now();
@@ -2329,7 +2329,7 @@ async function sendMessage(options = {}) {
     }
   }
   let messageText = text
-    ? (images.length > 1 ? `${text}\n\nDie angehängten Referenzbilder sind in der ausgewählten Reihenfolge nummeriert; nutze diese Reihenfolge für den Bewegungsablauf.` : text)
+    ? (images.length > 1 ? `${text}\n\nDie angehängten Referenzbilder sind in der ausgewählten Reihenfolge nummeriert. Berücksichtige sie gemeinsam für das Aussehen oder zeitlich für Bewegungen, je nach Auftrag.` : text)
     : (images.length > 1 ? "Analysiere die angehängten Referenzbilder in der angegebenen Reihenfolge." : "Analysiere das angehängte Bild.");
   const displayMessage = messageText;
   if (state.transitioning) {
@@ -2352,12 +2352,12 @@ async function sendMessage(options = {}) {
   const directFit = text.toLowerCase() === "/avatar-fit" ||
     /^(?:passe (?:die )?körperproportionen (?:des avatars |meines avatars )?an (?:dieses |das )?bild an|avatar körperproportionen an (?:dieses |das )?bild anpassen|(?:fit|match) (?:the )?avatar(?:'s)? (?:body )?proportions to (?:this |the )?(?:image|picture))[.!]?$/i.test(text);
   if (directFit) {
-    if (images.length !== 1) { setStatus("Für /avatar-fit genau ein Referenzbild anhängen."); return; }
+    if (!images.length) { setStatus("Für /avatar-fit 1–8 Referenzbilder anhängen."); return; }
     referenceShapePending = true;
     try {
       setStatus("Referenzproportionen werden lokal geschätzt …");
-      await fitAvatarFromReference(images[0]);
-      addMessage("user", escapeHtml(text) + `<img class="chat-image" src="${images[0].dataUrl}" alt="Referenz">`);
+      await fitAvatarFromReference(images);
+      addMessage("user", escapeHtml(text) + images.map(image => `<img class="chat-image" src="${image.dataUrl}" alt="Referenz">`).join(""));
       addMessage("assistant", "Ara-Avatar mit geschätzten Körper- und/oder Gesichtsproportionen erzeugt und gespeichert.");
       if (state.pendingImages === images && input.value.trim() === text) {
         input.value = "";
@@ -2374,18 +2374,20 @@ async function sendMessage(options = {}) {
     return;
   }
 
-  const wantsReferenceShape = images.length === 1
+  const wantsReferenceShape = images.length > 0
     && /avatar|character|figur/i.test(text)
     && /aussehen|appearance|look|körper|body|proportion|bild|photo|picture|reference|referenz/i.test(text)
+    && (!/beweg|motion|animat|pose|gestik|gesture/i.test(text) ||
+        /aussehen|appearance|look|körperform|body shape|proportion/i.test(text))
     && /anpass|änder|aender|mach|wie|match|resembl|copy|change|fit|create|make|erstell|generier/i.test(text);
   if (wantsReferenceShape) {
     referenceShapePending = true;
     setStatus("Referenzproportionen werden lokal geschätzt …");
     try {
-      const { analyzeReference } = await import("./companion/reference_shape.js");
-      const shape = await analyzeReference(images[0].dataUrl);
+      const { analyzeReferences } = await import("./companion/reference_shape.js");
+      const shape = await analyzeReferences(images.map(image => image.dataUrl));
       if (shape) {
-        messageText += "\n\nLokale, unsichere 2D-Pose-Schätzung der Referenz: " + JSON.stringify(shape)
+        messageText += "\n\nLokale, unsichere Proportionsschätzung der Referenzen: " + JSON.stringify(shape)
           + ". Nutze die Ara-Modifikatoren als Startwerte für avatar.generate, sofern die gewünschte Änderung diese Proportionen betrifft. "
           + "Erhalte andere Einstellungen und berücksichtige Perspektive sowie die eigentliche Nutzerbeschreibung.";
       }

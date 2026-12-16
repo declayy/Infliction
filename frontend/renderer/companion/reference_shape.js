@@ -1,5 +1,5 @@
 import { createLandmarker } from './pose_capture.js';
-import { analyzeFace } from './reference_face.js';
+import { analyzeFace, createFaceLandmarker } from './reference_face.js';
 
 const clamp = value => Math.max(-0.6, Math.min(0.6, value));
 const rounded = value => Math.round(clamp(value) * 100) / 100 || 0;
@@ -37,24 +37,64 @@ export function estimateShape(points, world, width, height) {
   return { modifiers, ratios:{ hipToShoulder:Math.round(hipWidth / shoulderWidth * 100) / 100 } };
 }
 
-export async function analyzeReference(dataUrl) {
+async function decodeReference(dataUrl) {
   const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
   if (!match) throw new Error('Ungültiges Referenzbild.');
   const bytes = Uint8Array.from(atob(match[2]), char => char.charCodeAt(0));
-  const blob = new Blob([bytes], { type:match[1] });
-  const image = await createImageBitmap(blob);
-  let landmarker, body = null, face = null, bodyError, faceError;
+  return createImageBitmap(new Blob([bytes], { type:match[1] }));
+}
+
+function median(values) {
+  const sorted = [...values].sort((a,b) => a-b), n = sorted.length;
+  return n % 2 ? sorted[(n-1)/2] : (sorted[n/2-1] + sorted[n/2])/2;
+}
+
+// Each visible feature is fused separately, so a face close-up can complement
+// a full-body image. Median estimates resist a single bad measurement.
+export function fuseReferences(samples) {
+  const valid = samples.filter(Boolean);
+  if (!valid.length) return null;
+  const result = { modifiers:{}, ratios:{}, samples:{ total:samples.length, usable:valid.length, features:{} } };
+  for (const group of ['modifiers','ratios']) {
+    const values = new Map();
+    for (const sample of valid) for (const [key,value] of Object.entries(sample[group] || {})) {
+      if (!Number.isFinite(value)) continue;
+      if (!values.has(key)) values.set(key, []);
+      values.get(key).push(value);
+    }
+    for (const [key, entries] of values) {
+      result[group][key] = Math.round(median(entries) * 100) / 100 || 0;
+      if (group === 'modifiers') result.samples.features[key] = entries.length;
+    }
+  }
+  return Object.keys(result.modifiers).length ? result : null;
+}
+
+export async function analyzeReferences(dataUrls) {
+  if (!Array.isArray(dataUrls) || !dataUrls.length || dataUrls.length > 8) throw new Error('1–8 Referenzbilder erforderlich.');
+  let bodyTask, faceTask, bodyError, faceError;
   try {
-    try {
-      landmarker = await createLandmarker('IMAGE');
-      const result = landmarker.detect(image);
-      body = estimateShape(result.landmarks?.[0], result.worldLandmarks?.[0], image.width, image.height);
-    } catch (error) {
-      bodyError = error;
-    } finally { landmarker?.close(); landmarker = null; }
-    try { face = await analyzeFace(image); } catch (error) { faceError = error; }
-    if (!body && !face && (bodyError || faceError)) throw bodyError || faceError;
-    if (!body && !face) return null;
-    return { modifiers:{ ...body?.modifiers, ...face?.modifiers }, ratios:{ ...body?.ratios, ...face?.ratios } };
-  } finally { landmarker?.close(); image.close(); }
+    try { bodyTask = await createLandmarker('IMAGE'); } catch (error) { bodyError = error; }
+    try { faceTask = await createFaceLandmarker(); } catch (error) { faceError = error; }
+    if (!bodyTask && !faceTask) throw bodyError || faceError;
+    const samples = [];
+    for (const url of dataUrls) {
+      const image = await decodeReference(url);
+      try {
+        let body = null, face = null;
+        if (bodyTask) {
+          const result = bodyTask.detect(image);
+          body = estimateShape(result.landmarks?.[0], result.worldLandmarks?.[0], image.width, image.height);
+        }
+        if (faceTask) face = await analyzeFace(image, faceTask);
+        samples.push(body || face ? { modifiers:{ ...body?.modifiers, ...face?.modifiers },
+          ratios:{ ...body?.ratios, ...face?.ratios } } : null);
+      } finally { image.close(); }
+    }
+    return fuseReferences(samples);
+  } finally { bodyTask?.close(); faceTask?.close(); }
+}
+
+export async function analyzeReference(dataUrl) {
+  return analyzeReferences([dataUrl]);
 }

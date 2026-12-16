@@ -37,12 +37,16 @@ export function estimateFace(points, width, height) {
   };
 }
 
-export async function analyzeFace(image) {
+export async function createFaceLandmarker() {
   const fileset = await FilesetResolver.forVisionTasks(wasmPath);
-  const task = await FaceLandmarker.createFromOptions(fileset, {
+  return FaceLandmarker.createFromOptions(fileset, {
     baseOptions:{ modelAssetPath:modelPath, delegate:'CPU' }, runningMode:'IMAGE', numFaces:1,
     minFaceDetectionConfidence:0.5, minFacePresenceConfidence:0.5
   });
+}
+
+export async function analyzeFace(image, existingTask) {
+  const task = existingTask || await createFaceLandmarker();
   try { return estimateFace(task.detect(image).faceLandmarks?.[0], image.width, image.height); }
-  finally { task.close(); }
+  finally { if (!existingTask) task.close(); }
 }
