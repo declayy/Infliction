@@ -397,4 +397,23 @@ With no avatar loaded, the command can generate an Ara avatar from
 estimated proportions.
 ### Profile reference fitting
 
-Reference fitting can combine frontal widths with torso depths estimated from side-view silhouettes. The local pose detector checks the shoulder orientation in world coordinates before interpreting a silhouette as a profile. Depth changes are applied to the existing chest, waist and hip geometry and saved with the avatar. Clothing, perspective and occlusion can distort estimates. Facial profile reconstruction and new anatomical topology are still unsupported.
+Reference fitting can combine frontal widths with torso depths estimated from side-view silhouettes. The local pose detector checks the shoulder orientation in world coordinates before interpreting a silhouette as a profile. Depth changes are applied to the existing chest, waist and hip geometry and saved with the avatar. Clothing, perspective and occlusion can distort estimates. Facial profile reconstruction remains unsupported. Anatomical topology can be added to generated Ara avatars as described below.
+
+### Anatomical topology in generated avatars
+
+The generator supports four MHX2 anatomical meshes for adult Ara avatars. Use
+`avatar.generate` with `anatomy` set to `penis`, `penis2`, `vulva`, or
+`vulva2`. Set it to `none` to remove the mesh. Optional
+`anatomyShape` fields `width`, `length`, and `projection` accept values
+from -1 to 1. Partial edits retain the other settings.
+
+Infliction builds a complete underlying body, fits the source topology and
+transfers the requested clothing onto the same skeleton. The resulting GLB
+contains the mesh and can be reopened independently. Medium detail and A-pose
+are used for this generation path. Imported third-party models are unaffected.
+
+The adapter uses the editable MHX2 assets and their retained notices under
+`frontend/renderer/companion/vendor/mhx2`. The first run downloads the Ara
+base pack from jsDelivr. The source meshes are finite variants. This does not
+provide arbitrary anatomical reconstruction from a photograph or a complete
+internal anatomical model.

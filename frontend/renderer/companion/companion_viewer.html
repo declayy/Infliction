@@ -66,6 +66,7 @@ import { validateHeldPose, poseBlend } from './held_pose.js';
 import { DEFAULT_SCENE, updateSceneSettings } from './scene_settings.js';
 import { updateSculpt } from './body_sculpt.js';
 import { createBodySculpt } from './body_sculpt_mesh.js';
+import { attachAnatomyProxy, bakeAnatomy } from './anatomy_proxy.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -707,6 +708,7 @@ function setLoadingVisible(show, pct) {
 }
 
 let avatarLoadGeneration = 0;
+let anatomyProxy = null, anatomyError = '';
 function loadVrm(url, requestId = null, generatedModel = null, character = null, modelId = null) {
   const generation = ++avatarLoadGeneration;
   showPlaceholder(false);
@@ -723,6 +725,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       currentAvatarInput = character && typeof character === 'object' ? character : null;
       if (vrm) {
         bodySculpt?.dispose(); bodySculpt = null;
+        anatomyProxy?.dispose(); anatomyProxy = null; anatomyError = '';
         activeMotion = null;
         activeGarments.forEach(garment => garment.dispose());
         activeGarments.clear();
@@ -755,6 +758,15 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       if (!loaded && gltf.animations?.length) avatarMixer = new THREE.AnimationMixer(avatarScene);
       scene.add(avatarScene);
       vrm = loaded || { scene: avatarScene, expressionManager: null, humanoid: null, update: () => {} };
+      anatomyError = '';
+      if (currentAvatarInput?.anatomy && currentAvatarInput.anatomy !== 'none' && !currentAvatarInput.anatomyBaked) {
+        try {
+          anatomyProxy = await attachAnatomyProxy(avatarScene, genericBones.get('hips'), currentAvatarInput, currentAvatarInput.anatomy);
+        } catch (error) {
+          anatomyError = String(error?.message || error);
+          postToHost({event:'anatomyError', requestId, message:anatomyError});
+        }
+      }
       if (vrm.lookAt) { vrm.lookAt.target = gazeTarget; vrm.lookAt.autoUpdate = true; }
       heldPoseTracks.clear();
       const restoredPose = Object.entries(heldPoseValues).map(([bone, angles]) => ({ bone, ...angles }))
@@ -791,7 +803,8 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       postToHost({ event: 'vrmLoaded', requestId, capabilities: getCapabilities() });
       if (generatedModel) {
         URL.revokeObjectURL(url);
-        postToHost({ event: 'avatarGenerated', requestId, model: generatedModel });
+        if (anatomyError) postToHost({event:'avatarGenerationError',requestId,message:anatomyError});
+        else postToHost({ event: 'avatarGenerated', requestId, model: generatedModel });
       }
     },
     (prog) => {
@@ -848,16 +861,44 @@ async function generateAvatar(input, options, requestId) {
         candidate = mergeCharacter(candidate, patch);
       }
     }
-    const character = await createCharacter(candidate, {
+    const anatomy = typeof candidate === 'object' && candidate ? candidate.anatomy || candidate.params?.anatomy : 'none';
+    const anatomyShape = candidate?.anatomyShape || candidate?.params?.anatomyShape || {};
+    if (anatomy && anatomy !== 'none') {
+      if (!['penis','penis2','vulva','vulva2'].includes(anatomy)) throw new Error('Unbekannter Anatomie-Proxy.');
+      if ((candidate.age ?? candidate.params?.age ?? .5) < .5) throw new Error('Anatomie-Proxys benötigen einen erwachsenen Avatar.');
+      candidate = candidate.params ? {...candidate, params:{...candidate.params, detail:'medium',restPose:'A'}}
+        : {...candidate, detail:'medium', restPose:'A'};
+    }
+    let generatorInput = candidate;
+    if (candidate && typeof candidate === 'object') {
+      const {anatomy: _anatomy, anatomyShape: _shape, anatomyBaked: _baked, ...rest} = candidate;
+      generatorInput = rest;
+      if (rest.params && typeof rest.params === 'object') {
+        const {anatomy: _a, anatomyShape: _s, anatomyBaked: _b, ...params} = rest.params;
+        generatorInput = {...rest, params};
+      }
+    }
+    const generationOptions = {
       ...(options && typeof options === 'object' ? options : {}),
       onProgress: (label, fraction) => {
         setLoadingVisible(true, Math.round(Math.max(0, Math.min(1, fraction)) * 100));
         document.getElementById('loading-text').textContent = String(label || 'Erzeuge Avatar …').slice(0, 100);
       }
-    });
-    const bytes = character.glb instanceof Uint8Array ? character.glb : new Uint8Array(character.glb);
-    const resolved = character.params;
-    character.dispose();
+    };
+    const character = await createCharacter(generatorInput, anatomy && anatomy !== 'none'
+      ? {...generationOptions, detail:'medium', animations:'none'} : generationOptions);
+    let bytes = character.glb instanceof Uint8Array ? character.glb : new Uint8Array(character.glb);
+    const resolved = {...character.params, ...(anatomy && anatomy !== 'none' ? {
+      anatomy,anatomyBaked:true,anatomyShape
+    } : {})};
+    try {
+      if (anatomy && anatomy !== 'none') {
+        const body = await createCharacter({...character.params, outfit:'none', bottom:'none', underwear:false},
+          {...generationOptions, detail:'medium'});
+        try { bytes = await bakeAnatomy(body.glb, resolved, anatomy, bytes); }
+        finally { body.dispose(); }
+      }
+    } finally { character.dispose(); }
     if (!window.parent?.infliction?.saveGeneratedAvatar) throw new Error('Speichern des generierten Avatars wird von dieser Infliction-Version nicht unterstützt.');
     let binary = '';
     const chunkSize = 0x8000;
@@ -1250,6 +1291,7 @@ function handleHostCommand(msg) {
     case 'clearVrm':
       if (vrm) {
         bodySculpt?.dispose(); bodySculpt = null;
+        anatomyProxy?.dispose(); anatomyProxy = null; anatomyError = '';
         activeGarments.forEach(garment => garment.dispose()); activeGarments.clear();
         scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); vrm = null;
       }
@@ -1526,7 +1568,7 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.

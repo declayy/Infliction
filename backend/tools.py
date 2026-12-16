@@ -7298,7 +7298,9 @@ def _companion_avatar_schema(query: str = "", *, offset: int = 0, limit: int = 6
     schema_path = bundle_root / "frontend" / "renderer" / "companion" / "vendor" / "ara3d" / "character-schema.json"
     try:
         schema = json.loads(schema_path.read_text(encoding="utf-8-sig"))
-        fields = schema["properties"]["params"]["properties"]
+        fields = dict(schema["properties"]["params"]["properties"])
+        fields["anatomy"] = {"type":"string", "enum":["none","penis","penis2","vulva","vulva2"], "description":"Adult anatomical body topology. Select via avatar.generate. Clothing is retained in the exported GLB."}
+        fields["anatomyShape"] = {"type":"object", "description":"Anatomical surface adjustments: width, length, projection each -1..1. Retained across avatar.generate edits."}
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return json.dumps({"ok": False, "error": f"Ara3D-Charakterschema nicht verfügbar: {exc}"}, ensure_ascii=False)
     q = str(query or "").strip().casefold()
@@ -7320,7 +7322,7 @@ def _companion_avatar_schema(query: str = "", *, offset: int = 0, limit: int = 6
         "clothes": ("outfit", "top", "jacket", "bottom", "underwear", "accessories", "garmentStyles", "shoes", "hat"),
         "clothing": ("outfit", "top", "jacket", "bottom", "underwear", "accessories", "garmentStyles", "shoes", "hat"),
         "wardrobe": ("outfit", "top", "jacket", "bottom", "underwear", "accessories", "garmentStyles", "shoes", "hat"),
-        "body": ("gender", "age", "muscle", "weight", "height", "proportions", "breastSize", "breastFirmness", "modifiers"),
+        "body": ("gender", "age", "muscle", "weight", "height", "proportions", "breastSize", "breastFirmness", "modifiers", "anatomy", "anatomyShape"),
         "face": ("eyes", "eyebrows", "eyelashes", "makeup", "lipstick", "browShave", "teeth", "tongue", "expression", "modifiers"),
         "hair": ("hair", "hairColor", "hairTint", "facialHair", "beardColor"),
     }
@@ -9302,4 +9304,3 @@ def full_tree(ws: Workspace, max_depth: int = 12, max_nodes: int = 4000) -> list
         out.append({"name": "... weitere Eintraege (Budget)",
                     "path": ws.rel(base), "type": "note", "children": []})
     return out
-
