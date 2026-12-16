@@ -1,5 +1,6 @@
 (function(root) {
 // llama.cpp exposes the first GGUF shard's filename stem as its model ID.
+const LOCAL_MODEL_START_TIMEOUT_MS = 600_000;
 function localProfileModelId(profile) {
   const path = String(profile?.modelPath || "");
   const filename = path.split(/[\\/]/).at(-1);
@@ -37,20 +38,20 @@ async function ensureLocalProfile({settings, profiles, request, notify = () => {
     throw new Error('Ein anderes llama.cpp-Modell läuft. Bitte in den Modelleinstellungen wechseln.');
   if (!runtime.running) {
     notify('Lokales Modell wird geladen …');
-    runtime = await request('/api/llama-cpp/start', {method:'POST', body:JSON.stringify(localStartPayload(settings.llamaCpp))});
+    runtime = await request('/api/llama-cpp/start', {method:'POST', timeoutMs:0, body:JSON.stringify(localStartPayload(settings.llamaCpp))});
   }
-  const deadline = now() + 180000;
+  const deadline = now() + LOCAL_MODEL_START_TIMEOUT_MS;
   while (!runtime.healthy && runtime.running && now() < deadline) {
     notify('Lokales Modell lädt …');
     await wait(1200);
     runtime = await request('/api/llama-cpp/status');
   }
   if (!runtime.healthy || runtime.model_id !== expected)
-    throw new Error(runtime.failure_message || 'Das lokale Modell ist noch nicht bereit. Laufzeitstatus prüfen.');
+    throw new Error(runtime.failure_message || (runtime.running ? 'Das Modell lädt weiterhin. Laufzeitstatus prüfen oder erneut warten.' : 'Das lokale Modell ist noch nicht bereit. Laufzeitstatus prüfen.'));
   return true;
 }
 
-const api = {localProfileModelId, selectedLocalProfile, localStartPayload, ensureLocalProfile};
+const api = {LOCAL_MODEL_START_TIMEOUT_MS, localProfileModelId, selectedLocalProfile, localStartPayload, ensureLocalProfile};
 root.InflictionLocalModels = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

@@ -34,3 +34,26 @@ test('does not replace another running server or silently accept a failed start'
     path.endsWith('/status') ? {running:false} : {running:false,failure_message:'load failed'}}), /load failed/);
   assert.equal(await ensureLocalProfile({settings:{model:'remote'},profiles,request:()=>{throw Error('unexpected');}}), false);
 });
+
+test('long loading remains attached and reports an elapsed readiness deadline', async () => {
+  let clock = 0, polls = 0;
+  const request = async path => {
+    if (path.endsWith('/start')) throw Error('must not restart a running model');
+    polls++;
+    return {running:true, healthy:false, model_id:id.slice('llama.cpp::'.length)};
+  };
+  await assert.rejects(ensureLocalProfile({settings,profiles,request,now:()=>clock,
+    wait:async()=>{clock += 200_000;}}), /lädt weiterhin/);
+  assert.ok(clock >= localModels.LOCAL_MODEL_START_TIMEOUT_MS);
+  assert.ok(polls >= 4);
+});
+
+test('start request allows a full initial model cache scan', async () => {
+  let startOptions;
+  const request=async (path,options)=>{
+    if(path.endsWith('/start')) {startOptions=options;return {running:true,healthy:true,model_id:id.slice('llama.cpp::'.length)};}
+    return {running:false};
+  };
+  assert.equal(await ensureLocalProfile({settings,profiles,request}),true);
+  assert.equal(startOptions.timeoutMs,0);
+});

@@ -4981,6 +4981,7 @@ async function startLlamaCpp() {
       await new Promise((resolve) => setTimeout(resolve, 350));
     }
     const result = await api("/api/llama-cpp/start", {
+      timeoutMs: 0,
       method: "POST",
       body: JSON.stringify({
         server_path: $("#llamaServerPath").value.trim(),
@@ -5004,7 +5005,7 @@ async function startLlamaCpp() {
       }),
     });
     const status = $("#llamaRuntimeStatus");
-    const deadline = Date.now() + 180_000;
+    const deadline = Date.now() + window.InflictionLocalModels.LOCAL_MODEL_START_TIMEOUT_MS;
     let runtime = result;
     while (Date.now() < deadline) {
       if (!runtime.running) {
@@ -5018,7 +5019,7 @@ async function startLlamaCpp() {
       runtime = await api("/api/llama-cpp/status", { timeoutMs: 5000 });
     }
     if (!runtime.healthy) {
-      throw new Error(`llama-server wurde nach 180 Sekunden nicht bereit. Log: ${runtime.log_path || "nicht verfügbar"}`);
+      throw new Error(`llama-server lädt weiterhin. Laufzeitstatus prüfen oder erneut warten. Log: ${runtime.log_path || "nicht verfügbar"}`);
     }
     state.settings.model = `llama.cpp::${result.model_id}`;
     persistSettings();
