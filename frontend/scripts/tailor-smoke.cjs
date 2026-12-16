@@ -1,0 +1,41 @@
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(__dirname,'../renderer');
+http.createServer((req,res)=>{
+ if(req.url==='/test'){
+  res.setHeader('Content-Type','text/html');
+  res.end(`<body>starting<iframe src="/companion/companion_viewer.html"></iframe><script>
+  const frame=document.querySelector('iframe');
+  const send=msg=>frame.contentWindow.postMessage({channel:'infliction-companion-command',...msg},location.origin);
+  window.addEventListener('message',async e=>{
+   if(e.source!==frame.contentWindow||e.data?.channel!=='infliction-companion')return;
+   const m=e.data;
+   try {
+    if(m.event==='ready')send({cmd:'loadVrm',url:'/companion/models/yuki.vrm',modelId:'tailor-test'});
+    if(m.event==='vrmLoaded'){
+      const counts=await frame.contentWindow.__tailorTest();
+      if(!counts.every(n=>n>0))throw Error('empty styles '+JSON.stringify(counts));
+      send({cmd:'tailorGarment',config:{style:'shirt',color:'#336699'},requestId:'create'});
+    }
+    if(m.event==='tailoredChanged'&&m.requestId==='create'){
+      if(!m.ok||m.capabilities.tailoredGarments.length!==1)throw Error(m.message||'create failed');
+      send({cmd:'removeTailoredGarment',style:'shirt',requestId:'remove'});
+    }
+    if(m.event==='tailoredChanged'&&m.requestId==='remove'){
+      if(!m.ok||m.capabilities.tailoredGarments.length)throw Error('remove failed');
+      document.body.textContent='ANATOMY_OK tailored garments and lifecycle';
+    }
+   }catch(error){document.body.textContent='ANATOMY_ERROR '+(error.stack||error);}
+  });
+  <\/script>`);return;
+ }
+ const file=path.resolve(root,'.'+decodeURIComponent(req.url.split('?')[0]));
+ if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
+ fs.readFile(file,(err,b)=>{
+  if(err){res.writeHead(404).end();return;}
+  if(file.endsWith('companion_viewer.html')){
+   const hook="window.__tailorTest=async()=>{const {createTailoredGarment,GARMENT_STYLES}=await import('./tailored_garment.js');const counts=[];for(const style of GARMENT_STYLES){const g=createTailoredGarment(vrm,rawGarmentBone,{style,color:'#336699'});counts.push(g.meshes.reduce((n,m)=>n+m.geometry.index.count,0));g.dispose();}return counts;};";
+   b=Buffer.from(b.toString().replace('// Signal ready',hook+'// Signal ready'));
+  }
+  res.setHeader('Content-Type',/\.(m?js)$/.test(file)?'text/javascript':/\.html$/.test(file)?'text/html':/\.wasm$/.test(file)?'application/wasm':'application/octet-stream');res.end(b);
+ });
+}).listen(18761,'127.0.0.1');

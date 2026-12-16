@@ -6375,6 +6375,17 @@ function handleCompanionViewerMessage(event) {
     void api("/api/companion/renderer/capabilities",{method:"POST",
       body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
   }
+  if (message.event === "tailoredChanged") {
+    const resolve=pendingSculpts.get(message.requestId);
+    pendingSculpts.delete(message.requestId);
+    if(message.capabilities) {
+      companionCapabilities=message.capabilities;
+      void api("/api/companion/renderer/capabilities",{method:"POST",
+        body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
+    }
+    if(message.message) setStatus(message.message);
+    resolve?.(message.ok===true);
+  }
   if (message.event === "materialsChanged") {
     const resolve=pendingSculpts.get(message.requestId);
     pendingSculpts.delete(message.requestId);
@@ -6867,6 +6878,18 @@ async function pollCompanionCommands() {
         const targets = Array.isArray(args.targets) ? args.targets.map((name) => available.get(String(name).toLowerCase())) : [];
         result = companionCapabilities.loaded && targets.length > 0 && targets.every(Boolean) && typeof args.visible === "boolean";
         if (result) sendCompanionCommand({ cmd: "setGarmentVisibility", targets, visible: args.visible });
+      } else if (task.command === "avatar.tailor" || task.command === "avatar.untailor") {
+        const {validateTailoring,GARMENT_STYLES}=await import("./companion/tailored_garment.js");
+        const config=task.command==="avatar.tailor" ? validateTailoring(args) : null;
+        const valid=task.command==="avatar.tailor" ? !!config : GARMENT_STYLES.includes(args.style);
+        result=companionCapabilities.loaded && valid && await new Promise(resolve=>{
+          const timer=window.setTimeout(()=>{pendingSculpts.delete(task.id);resolve(false);},60000);
+          pendingSculpts.set(task.id,ok=>{window.clearTimeout(timer);resolve(ok);});
+          if(!sendCompanionCommand({cmd:config?"tailorGarment":"removeTailoredGarment",
+            config,style:args.style,requestId:task.id})) {
+            window.clearTimeout(timer);pendingSculpts.delete(task.id);resolve(false);
+          }
+        });
       } else if (task.command === "avatar.wear") {
         try {
           const record = companionCapabilities.loaded && await window.infliction?.importGarment?.(args.path);

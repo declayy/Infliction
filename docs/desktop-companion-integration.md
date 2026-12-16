@@ -549,3 +549,18 @@ All upper garments share the upper-region estimate. This operation changes
 material colors, it does not reconstruct garment geometry. Run
 `npm run test:clothing` with `INFLICTION_CLOTHING_TEST_IMAGE` pointing to a
 local full-body image for the Electron model smoke test.
+
+### Procedural fitted garments
+
+Ask the Companion to create a fitted shirt, long-sleeved top, shorts, trousers
+or bodysuit in a color. The agent uses `avatar.tailor` with `style`,
+`color` and optional `looseness` (0–1). Use `avatar.untailor` with the style
+to remove it. Each style has one saved instance per avatar.
+
+The generator extracts a shell from compatible skinned body surfaces,
+retaining skin weights and morph targets. It offsets the shell from the body
+and restores it from avatar preferences. Existing outfit meshes can be
+hidden using `avatar.visibility` when needed. The cuts are fitted shells with
+open edges. They do not include seams, fabric simulation, skirts, collars or
+arbitrary garment topology. Fit and clipping depend on the source mesh.
+Run `npm run test:tailor` for the Electron avatar and lifecycle check.
