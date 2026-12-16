@@ -64,6 +64,8 @@ import { createCharacter } from 'ara3d';
 import { GazeController } from './gaze.js';
 import { validateHeldPose, poseBlend } from './held_pose.js';
 import { DEFAULT_SCENE, updateSceneSettings } from './scene_settings.js';
+import { updateSculpt } from './body_sculpt.js';
+import { createBodySculpt } from './body_sculpt_mesh.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -408,7 +410,7 @@ let garmentVisibility = Object.assign(Object.create(null), readStoredJson('infli
 
 function persistAvatarPreferences() {
   if (!avatarPreferenceKey) return;
-  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues, scene:studioScene };
+  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues, scene:studioScene, sculpt:sculptSettings };
   try {
     localStorage.setItem(avatarPreferenceKey, JSON.stringify(preferences));
   } catch (_) {}
@@ -451,6 +453,7 @@ async function activateAvatarPreferences(id, generation) {
   characterConfig = preferences?.characterConfig || null;
   heldPoseValues = preferences?.heldPose && typeof preferences.heldPose === 'object' ? preferences.heldPose : {};
   studioScene = updateSceneSettings(DEFAULT_SCENE, preferences?.scene || {reset:true}) || {...DEFAULT_SCENE};
+  sculptSettings = updateSculpt({}, {regions:preferences?.sculpt || {}}) || {};
   selectedOutfit = typeof preferences?.selectedOutfit === 'string' ? preferences.selectedOutfit : '';
   garmentVisibility = Object.assign(Object.create(null), preferences?.garmentVisibility || {});
   wornGarmentRecords = Array.isArray(preferences?.wornGarments) ? preferences.wornGarments.filter(
@@ -576,6 +579,8 @@ function applyCharacterConfig(cfg) {
 // VRM state
 // ═══════════════════════════════════════════════════
 let vrm = null;
+let bodySculpt = null;
+let sculptSettings = {};
 let genericAvatar = false;
 let avatarMixer = null;
 let genericBones = new Map();
@@ -587,6 +592,17 @@ function rawGarmentBone(name) {
   if (!name) return null;
   return vrm?.humanoid?.getRawBoneNode(name) || genericBones.get(name) || null;
 }
+function refreshBodySculpt() {
+  bodySculpt?.dispose(); bodySculpt = null;
+  if (!vrm) return;
+  try {
+    bodySculpt = createBodySculpt(vrm.scene, rawGarmentBone);
+    if (!bodySculpt.apply(sculptSettings) && Object.keys(sculptSettings).length)
+      postToHost({event:'sculptError', message:'Gespeicherte Form ist für dieses Rig nicht vollständig verfügbar.'});
+  } catch (error) {
+    postToHost({event:'sculptError', message:String(error?.message || error)});
+  }
+}
 async function wearGarment(record, persist = true) {
   if (!vrm || !record || !/^[a-f0-9]{64}$/.test(record.id) || typeof record.base64 !== 'string')
     throw new Error('Avatar oder Kleidungsdatei fehlt.');
@@ -596,11 +612,13 @@ async function wearGarment(record, persist = true) {
   const { attachGarment } = await import('./garment_rig.js');
   const garment = await attachGarment(bytes, avatar, rawGarmentBone);
   if (vrm !== avatar) { garment.dispose(); throw new Error('Avatar wurde während des Imports gewechselt.'); }
+  garment.group.userData.inflictionGarment = true;
   activeGarments.set(record.id, garment);
   if (persist) {
     wornGarmentRecords = [...wornGarmentRecords.filter(item => item.id !== record.id),
       { id:record.id, name:String(record.name || record.id).slice(0, 80) }];
     persistAvatarPreferences();
+    refreshBodySculpt();
   }
 }
 async function restoreWornGarments() {
@@ -615,14 +633,17 @@ async function restoreWornGarments() {
       postToHost({ event:'garmentRestoreError', message:String(error?.message || error).slice(0, 300) });
     }
   }
+  if (vrm === avatar && wornGarmentRecords.length) refreshBodySculpt();
 }
 function removeGarment(id) {
   const record = wornGarmentRecords.find(item => item.id === id || item.name === id);
   if (!record) return false;
+  bodySculpt?.dispose(); bodySculpt = null;
   activeGarments.get(record.id)?.dispose();
   activeGarments.delete(record.id);
   wornGarmentRecords = wornGarmentRecords.filter(item => item.id !== record.id);
   persistAvatarPreferences();
+  refreshBodySculpt();
   return true;
 }
 let currentAvatarInput = null;
@@ -701,6 +722,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       const loaded = gltf.userData.vrm;
       currentAvatarInput = character && typeof character === 'object' ? character : null;
       if (vrm) {
+        bodySculpt?.dispose(); bodySculpt = null;
         activeMotion = null;
         activeGarments.forEach(garment => garment.dispose());
         activeGarments.clear();
@@ -745,6 +767,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
 
       // Apply saved character config (morphs + colors)
       if (characterConfig) applyCharacterConfig(characterConfig);
+      refreshBodySculpt();
 
       // Auto-fit camera
       const box    = new THREE.Box3().setFromObject(avatarScene);
@@ -844,7 +867,7 @@ async function generateAvatar(input, options, requestId) {
     if (currentAvatarInput && model?.id && avatarPreferenceKey) {
       try {
         await window.parent.infliction.saveAvatarPreferences(model.id, {
-          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues, scene:studioScene
+          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues, scene:studioScene, sculpt:sculptSettings
         });
       } catch (error) {
         postToHost({ event:'avatarPreferencesError', message:String(error?.message || error).slice(0, 300) });
@@ -1226,6 +1249,7 @@ function handleHostCommand(msg) {
       break;
     case 'clearVrm':
       if (vrm) {
+        bodySculpt?.dispose(); bodySculpt = null;
         activeGarments.forEach(garment => garment.dispose()); activeGarments.clear();
         scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); vrm = null;
       }
@@ -1244,6 +1268,17 @@ function handleHostCommand(msg) {
       const next = updateSceneSettings(studioScene, msg.scene);
       if (next) { studioScene = next; applyStudioScene(); persistAvatarPreferences(); }
       postToHost({ event:'studioSceneChanged', requestId:msg.requestId, ok:!!next });
+      break;
+    }
+    case 'setBodySculpt': {
+      try {
+        const next = updateSculpt(sculptSettings, msg.sculpt);
+        const ok = !!next && !!bodySculpt?.available && bodySculpt.apply(next);
+        if (ok) { sculptSettings = next; persistAvatarPreferences(); }
+        postToHost({event:'sculptChanged', requestId:msg.requestId, ok, capabilities:getCapabilities()});
+      } catch (error) {
+        postToHost({event:'sculptChanged', requestId:msg.requestId, ok:false, message:String(error?.message || error)});
+      }
       break;
     }
     case 'setSpeechLevel':
@@ -1486,7 +1521,7 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.

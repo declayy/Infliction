@@ -369,3 +369,14 @@ Camera-space landmarks are converted to avatar coordinates and a short
 time window reduces video jitter. Occluded joints and depth translation
 remain limited by the source footage. Image sequences use 0.25 seconds
 per frame unless timestamps from the same video are available.
+
+### Geometry sculpting
+
+Use `avatar.sculpt` with `{"regions":{"hips":{"width":0.4},"nose":{"front":0.3},"leftThigh":{"thickness":0.2}}}`.
+Only regions listed in `capabilities.sculptRegions` are available for the
+loaded rig. Torso and face regions accept width, depth, front and back values
+from -1 to 1. Limb regions accept thickness. Updates are relative to the
+original mesh and merge with previous values. Use `{"reset":true}` to restore
+the original geometry. Settings persist per avatar. Existing skinned clothing
+is deformed with the body. Sculpting changes existing surfaces and does not
+create missing anatomical topology or replace a rig.

@@ -6173,6 +6173,7 @@ const pendingAvatarLoads = new Map();
 const pendingMotionSaves = new Map();
 const pendingHeldPoses = new Map();
 const pendingStudioScenes = new Map();
+const pendingSculpts = new Map();
 const pendingGarmentCommands = new Map();
 let companionCapabilitiesPublished = Promise.resolve();
 let desktopMouseInteractive = null;
@@ -6250,11 +6251,24 @@ function handleCompanionViewerMessage(event) {
     pendingStudioScenes.delete(message.requestId);
     resolve?.(!!message.ok);
   }
+  if (message.event === "sculptChanged") {
+    const resolve = pendingSculpts.get(message.requestId);
+    pendingSculpts.delete(message.requestId);
+    if (message.capabilities) {
+      companionCapabilities = message.capabilities;
+      companionCapabilitiesPublished = api("/api/companion/renderer/capabilities", {
+        method:"POST", body:JSON.stringify({...companionCapabilities, viewerReady:true})
+      }).catch(() => {});
+    }
+    if (message.message) setStatus("Skulptur: " + message.message);
+    if (resolve) void companionCapabilitiesPublished.finally(() => resolve(!!message.ok));
+  }
   if (message.event === "avatarPreferencesError") {
     const status = $("#companionStatus");
     if (status) { status.textContent = "Avatar-Einstellungen konnten nicht dauerhaft gespeichert oder geladen werden: " + (message.message || "Unbekannter Fehler"); status.classList.add("err"); }
   }
   if (message.event === "sceneImageError") setStatus("Szenenbild konnte nicht geladen werden: " + message.message);
+  if (message.event === "sculptError") setStatus("Avatar-Form konnte nicht vollständig geladen werden: " + message.message);
   if (message.event === "ready") {
     companionCapabilities = message.capabilities || companionCapabilities;
     if (document.body.classList.contains("avatar-overlay")) {
@@ -6646,6 +6660,15 @@ async function pollCompanionCommands() {
           }
         });
         result = result?.event === "avatarGenerated";
+      } else if (task.command === "avatar.sculpt") {
+        const { updateSculpt } = await import("./companion/body_sculpt.js");
+        result = companionCapabilities.loaded && !!updateSculpt({}, args) && await new Promise(resolve => {
+          const timer = window.setTimeout(() => { pendingSculpts.delete(task.id); resolve(false); }, 60000);
+          pendingSculpts.set(task.id, ok => { window.clearTimeout(timer); resolve(ok); });
+          if (!sendCompanionCommand({cmd:"setBodySculpt", sculpt:args, requestId:task.id})) {
+            window.clearTimeout(timer); pendingSculpts.delete(task.id); resolve(false);
+          }
+        });
       } else if (task.command === "avatar.scene") {
         const { DEFAULT_SCENE, updateSceneSettings } = await import("./companion/scene_settings.js");
         const scene = {...args};
