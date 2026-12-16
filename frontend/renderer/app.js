@@ -6080,6 +6080,7 @@ const pendingAvatarGenerations = new Map();
 const pendingAvatarLoads = new Map();
 const pendingMotionSaves = new Map();
 const pendingHeldPoses = new Map();
+const pendingStudioScenes = new Map();
 const pendingGarmentCommands = new Map();
 let companionCapabilitiesPublished = Promise.resolve();
 let desktopMouseInteractive = null;
@@ -6152,10 +6153,16 @@ function handleCompanionViewerMessage(event) {
     pendingHeldPoses.delete(message.requestId);
     resolve?.(!!message.ok);
   }
+  if (message.event === "studioSceneChanged") {
+    const resolve = pendingStudioScenes.get(message.requestId);
+    pendingStudioScenes.delete(message.requestId);
+    resolve?.(!!message.ok);
+  }
   if (message.event === "avatarPreferencesError") {
     const status = $("#companionStatus");
     if (status) { status.textContent = "Avatar-Einstellungen konnten nicht dauerhaft gespeichert oder geladen werden: " + (message.message || "Unbekannter Fehler"); status.classList.add("err"); }
   }
+  if (message.event === "sceneImageError") setStatus("Szenenbild konnte nicht geladen werden: " + message.message);
   if (message.event === "ready") {
     companionCapabilities = message.capabilities || companionCapabilities;
     if (document.body.classList.contains("avatar-overlay")) {
@@ -6547,6 +6554,22 @@ async function pollCompanionCommands() {
           }
         });
         result = result?.event === "avatarGenerated";
+      } else if (task.command === "avatar.scene") {
+        const { DEFAULT_SCENE, updateSceneSettings } = await import("./companion/scene_settings.js");
+        const scene = {...args};
+        if ("backgroundImagePath" in scene) {
+          try { scene.backgroundImage = await window.infliction?.importSceneImage?.(scene.backgroundImagePath); }
+          catch (error) { failureReason = String(error.message || error); }
+          delete scene.backgroundImagePath;
+          if (!scene.backgroundImage) failureReason ||= "Szenenbild konnte nicht importiert werden.";
+        }
+        result = !failureReason && !!updateSceneSettings(DEFAULT_SCENE, scene) && companionCapabilities.loaded && await new Promise(resolve => {
+          const timer = window.setTimeout(() => { pendingStudioScenes.delete(task.id); resolve(false); }, 10000);
+          pendingStudioScenes.set(task.id, ok => { window.clearTimeout(timer); resolve(ok); });
+          if (!sendCompanionCommand({ cmd:"setStudioScene", scene, requestId:task.id })) {
+            window.clearTimeout(timer); pendingStudioScenes.delete(task.id); resolve(false);
+          }
+        });
       } else if (task.command === "avatar.pose") {
         const { validateHeldPose } = await import("./companion/held_pose.js");
         const pose = validateHeldPose(args);

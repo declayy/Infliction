@@ -355,6 +355,15 @@ ipcMain.handle("avatar:saveGenerated", async (event, payload) => {
 });
 
 const avatarPreferences = require("./avatar_preferences.cjs").createAvatarPreferenceStore(() => app.getPath("userData"));
+const sceneImages = require("./scene_images.cjs").createSceneImageStore(() => app.getPath("userData"));
+ipcMain.handle("avatar:importSceneImage", async (event, filePath) => {
+  if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar request.");
+  return sceneImages.add(filePath);
+});
+ipcMain.handle("avatar:getSceneImage", async (event, id) => {
+  if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar request.");
+  return sceneImages.get(id);
+});
 ipcMain.handle("avatar:getPreferences", async (event, id) => {
   if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar request.");
   return avatarPreferences.get(id);

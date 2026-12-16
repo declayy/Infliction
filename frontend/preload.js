@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("infliction", {
   getSavedAvatarModel: () => ipcRenderer.invoke("avatar:getSavedModel"),
   getAvatarPreferences: id => ipcRenderer.invoke("avatar:getPreferences", id),
   saveAvatarPreferences: (id, preferences) => ipcRenderer.invoke("avatar:savePreferences", id, preferences),
+  importSceneImage: file => ipcRenderer.invoke("avatar:importSceneImage", file),
+  getSceneImage: id => ipcRenderer.invoke("avatar:getSceneImage", id),
   loadAvatarPath: (filePath) => ipcRenderer.invoke("avatar:loadPath", String(filePath || "")),
   saveGeneratedAvatar: (payload) => ipcRenderer.invoke("avatar:saveGenerated", payload),
   importGarment: (filePath) => ipcRenderer.invoke("avatar:importGarment", String(filePath || "")),

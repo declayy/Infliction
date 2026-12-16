@@ -63,6 +63,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createCharacter } from 'ara3d';
 import { GazeController } from './gaze.js';
 import { validateHeldPose, poseBlend } from './held_pose.js';
+import { DEFAULT_SCENE, updateSceneSettings } from './scene_settings.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -140,6 +141,9 @@ document.body.appendChild(renderer.domElement);
 // Scene
 // ═══════════════════════════════════════════════════
 const scene = new THREE.Scene();
+let studioScene = {...DEFAULT_SCENE};
+let studioCameraMove = null;
+let studioBackgroundGeneration = 0, studioBackgroundTexture = null, studioBackgroundId = null;
 const gaze = new GazeController();
 const gazeTarget = new THREE.Object3D();
 scene.add(gazeTarget);
@@ -184,6 +188,66 @@ controls.minDistance = 0.4;
 controls.maxDistance = 12;
 controls.maxPolarAngle = Math.PI * 0.85;
 controls.update();
+controls.addEventListener('start', () => { studioCameraMove = null; });
+
+function applyStudioBackground() {
+  const generation = ++studioBackgroundGeneration;
+  if (desktopMode) { scene.background = null; return; }
+  const id = studioScene.backgroundImage;
+  if (!id) {
+    scene.background = studioScene.background === 'transparent' ? null : new THREE.Color(studioScene.background);
+    if (studioBackgroundTexture) studioBackgroundTexture.dispose();
+    studioBackgroundTexture = null; studioBackgroundId = null;
+    return;
+  }
+  if (studioBackgroundId === id && studioBackgroundTexture) { scene.background = studioBackgroundTexture; return; }
+  scene.background = studioScene.background === 'transparent' ? null : new THREE.Color(studioScene.background);
+  void (async () => {
+    try {
+      const image = await window.parent?.infliction?.getSceneImage?.(id);
+      if (!image) throw new Error('Szenenbild fehlt.');
+      const texture = await new THREE.TextureLoader().loadAsync('data:' + image.mime + ';base64,' + image.base64);
+      if (generation !== studioBackgroundGeneration) { texture.dispose(); return; }
+      texture.colorSpace = THREE.SRGBColorSpace;
+      studioBackgroundTexture?.dispose();
+      studioBackgroundTexture = texture; studioBackgroundId = id; scene.background = texture;
+    } catch (error) {
+      if (generation === studioBackgroundGeneration) postToHost({event:'sceneImageError', message:String(error?.message || error).slice(0,300)});
+    }
+  })();
+}
+
+function applyStudioScene(animate = true) {
+  keyLight.intensity = studioScene.key; fillLight.intensity = studioScene.fill; rimLight.intensity = studioScene.rim;
+  keyLight.color.set(studioScene.keyColor); fillLight.color.set(studioScene.fillColor); rimLight.color.set(studioScene.rimColor);
+  applyStudioBackground();
+  if (!vrm || desktopMode) return;
+  const box = new THREE.Box3().setFromObject(vrm.scene);
+  const height = box.max.y - box.min.y;
+  if (!Number.isFinite(height) || height <= 0) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const framing = {full:[.55,1.85], upper:[.76,.95], face:[.91,.42]}[studioScene.framing];
+  const target = new THREE.Vector3(center.x, box.min.y + height * framing[0], center.z);
+  const yaw = THREE.MathUtils.degToRad(studioScene.yaw), pitch = THREE.MathUtils.degToRad(studioScene.pitch);
+  const distance = height * framing[1] * studioScene.distance;
+  const position = target.clone().add(new THREE.Vector3(
+    Math.sin(yaw)*Math.cos(pitch)*distance, Math.sin(pitch)*distance, Math.cos(yaw)*Math.cos(pitch)*distance));
+  if (animate) {
+    studioCameraMove = {fromPosition:camera.position.clone(), fromTarget:controls.target.clone(),
+      position, target, started:performance.now()};
+  } else {
+    studioCameraMove = null; camera.position.copy(position); controls.target.copy(target); controls.update();
+  }
+}
+
+function updateStudioCamera(now) {
+  if (!studioCameraMove || desktopMode) return;
+  const move = studioCameraMove, t = Math.max(0, Math.min(1, (now-move.started)/500));
+  const blend = t*t*(3-2*t);
+  camera.position.copy(move.fromPosition).lerp(move.position, blend);
+  controls.target.copy(move.fromTarget).lerp(move.target, blend);
+  if (t === 1) studioCameraMove = null;
+}
 
 let desktopMode = false;
 let desktopBounds = null;
@@ -344,7 +408,7 @@ let garmentVisibility = Object.assign(Object.create(null), readStoredJson('infli
 
 function persistAvatarPreferences() {
   if (!avatarPreferenceKey) return;
-  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues };
+  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues, scene:studioScene };
   try {
     localStorage.setItem(avatarPreferenceKey, JSON.stringify(preferences));
   } catch (_) {}
@@ -386,6 +450,7 @@ async function activateAvatarPreferences(id, generation) {
   }
   characterConfig = preferences?.characterConfig || null;
   heldPoseValues = preferences?.heldPose && typeof preferences.heldPose === 'object' ? preferences.heldPose : {};
+  studioScene = updateSceneSettings(DEFAULT_SCENE, preferences?.scene || {reset:true}) || {...DEFAULT_SCENE};
   selectedOutfit = typeof preferences?.selectedOutfit === 'string' ? preferences.selectedOutfit : '';
   garmentVisibility = Object.assign(Object.create(null), preferences?.garmentVisibility || {});
   wornGarmentRecords = Array.isArray(preferences?.wornGarments) ? preferences.wornGarments.filter(
@@ -691,6 +756,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       controls.target.set(cx, box.min.y + height * 0.55, 0);
       camera.position.set(cx, box.min.y + height * 0.55, height * 1.85);
       controls.update();
+      applyStudioScene(false);
       placeDesktopCamera();
       const restoredAvatar = vrm;
       await restoreWornGarments();
@@ -777,7 +843,7 @@ async function generateAvatar(input, options, requestId) {
     if (currentAvatarInput && model?.id && avatarPreferenceKey) {
       try {
         await window.parent.infliction.saveAvatarPreferences(model.id, {
-          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues
+          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues, scene:studioScene
         });
       } catch (error) {
         postToHost({ event:'avatarPreferencesError', message:String(error?.message || error).slice(0, 300) });
@@ -1098,6 +1164,7 @@ function updateGaze(dt) {
   const dt = Math.min(clock.getDelta(), 0.05); // cap at 50ms to prevent jumps
 
   updateGaze(dt);
+  updateStudioCamera(performance.now());
   animateIdle(dt);
   applyHeldPose(performance.now());
   applyMotion(performance.now());
@@ -1157,6 +1224,12 @@ function handleHostCommand(msg) {
     case 'setHeldPose':
       postToHost({ event:'heldPoseChanged', requestId:msg.requestId, ok:setHeldPose(msg.pose) });
       break;
+    case 'setStudioScene': {
+      const next = updateSceneSettings(studioScene, msg.scene);
+      if (next) { studioScene = next; applyStudioScene(); persistAvatarPreferences(); }
+      postToHost({ event:'studioSceneChanged', requestId:msg.requestId, ok:!!next });
+      break;
+    }
     case 'setSpeechLevel':
       externalSpeechLevel = msg.level === null ? null : Math.max(0, Math.min(1, Number(msg.level) || 0));
       break;
@@ -1170,6 +1243,8 @@ function handleHostCommand(msg) {
       if (Number.isFinite(layout.x)) desktopLayout.x = limit(layout.x, 0, 1);
       if (Number.isFinite(layout.y)) desktopLayout.y = limit(layout.y, 0, 1);
       if (Number.isFinite(layout.height)) desktopLayout.height = limit(layout.height, 0.2, 0.9);
+      placeDesktopCamera();
+      applyStudioScene(false);
       placeDesktopCamera();
       if (msg.layout) {
         try { localStorage.setItem('inflictionDesktopLayout', JSON.stringify(desktopLayout)); } catch (_) {}

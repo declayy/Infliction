@@ -327,3 +327,16 @@ character will also import its skinned body meshes, so export garments alone.
 External textures and buffers are unsupported. Browser tests verified motion
 and removal on VRM and motion on a generated Ara avatar. Electron import and
 restart restoration remain to be tested end to end.
+
+## Prompt-controlled studio scenes
+
+Use `avatar.scene` with the embedded Infliction avatar. For example,
+`{"preset":"dramatic","framing":"face","yaw":25,"background":"#123456"}`
+changes lighting and camera framing. Presets are studio, warm, cool and dramatic.
+Individual key, fill and rim intensities and their colors can be adjusted.
+Camera yaw, pitch and distance are relative to the avatar. Set
+`backgroundImagePath` to an absolute PNG, JPEG or WebP path to copy a
+background into the local scene library. The image is a flat background.
+Use `{"background":"transparent"}` to clear it or `{"reset":true}` to
+restore defaults. Scene settings are saved per avatar. Desktop mode keeps
+the background transparent.

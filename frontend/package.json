@@ -33,6 +33,7 @@
       "main.js",
       "backend_shutdown.cjs",
       "avatar_preferences.cjs",
+      "scene_images.cjs",
       "preload.js",
       "package.json",
       "assets/**/*",

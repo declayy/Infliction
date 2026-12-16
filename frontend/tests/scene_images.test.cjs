@@ -1,0 +1,23 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const {createSceneImageStore} = require('../scene_images.cjs');
+test('scene image storage copies and validates local images', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'infliction-scene-'));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const store = createSceneImageStore(() => dir);
+  const file = path.join(dir,'image.png');
+  const bytes = Buffer.from([137,80,78,71,13,10,26,10,1,2,3]);
+  await fs.writeFile(file, bytes);
+  const id = await store.add(file);
+  assert.match(id, /^[a-f0-9]{64}$/);
+  assert.equal(await store.add(file), id);
+  await fs.unlink(file);
+  assert.deepEqual(await store.get(id), {mime:'image/png',base64:bytes.toString('base64')});
+  await assert.rejects(store.get('../escape'));
+  await assert.rejects(store.add('relative.png'));
+  await fs.writeFile(file, 'invalid');
+  await assert.rejects(store.add(file));
+});
