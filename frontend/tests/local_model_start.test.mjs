@@ -47,8 +47,24 @@ test('shows the backend load phase while waiting for model readiness', async () 
   assert.match(notices.at(-1), /Datenträger/);
   assert.match(notices.at(-1), /Sek\./);
 });
-test('does not replace another running server or silently accept a failed start', async () => {
-  await assert.rejects(ensureLocalProfile({settings,profiles,request:async()=>({running:true,model_id:'other'})}), /anderes/);
+test('switches the managed runtime to the selected local model', async () => {
+  const calls = [];
+  const request = async (path, options) => {
+    calls.push([path, options]);
+    if (path.endsWith('/status'))
+      return calls.filter(([entry])=>entry.endsWith('/status')).length === 1
+        ? {running:true,model_id:'other'} : {running:false};
+    if (path.endsWith('/stop')) return {running:false};
+    return {running:true,healthy:true,model_id:id.slice('llama.cpp::'.length)};
+  };
+  assert.equal(await ensureLocalProfile({settings,profiles,request}), true);
+  assert.deepEqual(calls.map(([path])=>path.split('/').at(-1)), ['status','stop','status','start']);
+});
+
+test('does not silently accept a failed stop or failed start', async () => {
+  await assert.rejects(ensureLocalProfile({settings,profiles,request:async path=>
+    path.endsWith('/status') ? {running:true,model_id:'other'} :
+      path.endsWith('/stop') ? {running:false} : {running:true,healthy:false}}), /ließ sich nicht beenden/);
   await assert.rejects(ensureLocalProfile({settings,profiles,request:async path=>
     path.endsWith('/status') ? {running:false} : {running:false,failure_message:'load failed'}}), /load failed/);
   assert.equal(await ensureLocalProfile({settings:{model:'remote'},profiles,request:()=>{throw Error('unexpected');}}), false);

@@ -34,8 +34,13 @@ async function ensureLocalProfile({settings, profiles, request, notify = () => {
   if (!selectedLocalProfile(settings, profiles)) return false;
   const expected = localProfileModelId(settings.llamaCpp).slice('llama.cpp::'.length);
   let runtime = await request('/api/llama-cpp/status');
-  if (runtime.running && runtime.model_id !== expected)
-    throw new Error('Ein anderes llama.cpp-Modell läuft. Bitte in den Modelleinstellungen wechseln.');
+  if (runtime.running && runtime.model_id !== expected) {
+    notify('Beende das bisherige lokale Modell, um das ausgewählte Profil zu laden …');
+    await request('/api/llama-cpp/stop', {method:'POST'});
+    runtime = await request('/api/llama-cpp/status');
+    if (runtime.running)
+      throw new Error('Das bisherige lokale Modell ließ sich nicht beenden. Bitte in den Modelleinstellungen erneut starten.');
+  }
   if (!runtime.running) {
     notify('Lokales Modell wird geladen …');
     runtime = await request('/api/llama-cpp/start', {method:'POST', timeoutMs:0, body:JSON.stringify(localStartPayload(settings.llamaCpp))});
