@@ -441,3 +441,12 @@ and ears. Playback aligns these axes with the rig to preserve turns and head
 tilts. Missing landmarks fall back to direction-only retargeting. The estimate
 can be affected by occlusion and camera perspective. Run `npm run test:pose`
 from `frontend` for the Electron rig playback check.
+### Exporting the edited avatar
+
+Ask the agent to export the current avatar to an absolute, new `.glb` path.
+The `avatar.export` command writes visible geometry, current material colors,
+textures and the skeleton. Existing files are never overwritten. MToon
+materials are converted to standard glTF materials for portability. VRM
+expression, spring-bone and other VRM-specific extensions are not preserved
+in the GLB. The live avatar remains unchanged. Run `npm run test:export` from
+`frontend` for the Electron round-trip checks.

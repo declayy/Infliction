@@ -6224,6 +6224,7 @@ let companionBlobUrl = null;
 let companionModelLoadRequested = false;
 let companionCapabilities = { loaded: false, morphs: [], materials: [], expressions: [], outfits: [], motions: [] };
 const pendingAvatarGenerations = new Map();
+const pendingAvatarExports = new Map();
 const pendingAvatarLoads = new Map();
 const pendingMotionSaves = new Map();
 const pendingHeldPoses = new Map();
@@ -6415,6 +6416,11 @@ function handleCompanionViewerMessage(event) {
   if (message.event === "motionImportError") {
     const status = $("#companionStatus");
     if (status) { status.textContent = `Motion-Import fehlgeschlagen: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
+  }
+  if (message.event === "avatarExported" || message.event === "avatarExportError") {
+    const pending = pendingAvatarExports.get(message.requestId);
+    pendingAvatarExports.delete(message.requestId);
+    pending?.(message);
   }
   if (message.event === "avatarGenerated" || message.event === "avatarGenerationError") {
     const pending = pendingAvatarGenerations.get(message.requestId);
@@ -6696,6 +6702,7 @@ async function pollCompanionCommands() {
       if (!task?.id) continue;
       let result;
       let failureReason = "";
+      let resultDetails = {};
       let afterAck = null;
       const args = task.arguments || {};
       if (task.command === "avatar.set") {
@@ -6721,6 +6728,21 @@ async function pollCompanionCommands() {
           }
         });
         result = result?.event === "avatarGenerated";
+      } else if (task.command === "avatar.export") {
+        result = companionCapabilities.loaded && typeof args.path === "string" && await new Promise(resolve => {
+          const timer = window.setTimeout(() => {
+            pendingAvatarExports.delete(task.id); resolve(false);
+          }, 120000);
+          pendingAvatarExports.set(task.id, message => {
+            window.clearTimeout(timer);
+            if (message.event === "avatarExportError") failureReason = message.message || "GLB-Export fehlgeschlagen.";
+            else resultDetails = {path:message.path, bytes:message.bytes};
+            resolve(message.event === "avatarExported");
+          });
+          if (!sendCompanionCommand({cmd:"exportAvatar", path:args.path, requestId:task.id})) {
+            window.clearTimeout(timer); pendingAvatarExports.delete(task.id); resolve(false);
+          }
+        });
       } else if (task.command === "avatar.sculpt") {
         const { updateSculpt } = await import("./companion/body_sculpt.js");
         result = companionCapabilities.loaded && !!updateSculpt({}, args) && await new Promise(resolve => {
@@ -6855,7 +6877,7 @@ async function pollCompanionCommands() {
       } else {
         result = false;
       }
-      await api("/api/companion/renderer/ack", { method: "POST", body: JSON.stringify({ id: task.id, result: { ok: !!result, error: result ? undefined : failureReason || "Diese Aktion wird vom eingebetteten Viewer noch nicht unterstützt oder der Viewer ist nicht bereit." } }) });
+      await api("/api/companion/renderer/ack", { method: "POST", body: JSON.stringify({ id: task.id, result: { ok: !!result, ...resultDetails, error: result ? undefined : failureReason || "Diese Aktion wird vom eingebetteten Viewer noch nicht unterstützt oder der Viewer ist nicht bereit." } }) });
       if (afterAck) afterAck();
     } catch (error) {
       await new Promise((resolve) => setTimeout(resolve, 1200));

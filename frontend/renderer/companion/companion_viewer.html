@@ -69,6 +69,7 @@ import { createBodySculpt } from './body_sculpt_mesh.js';
 import { attachAnatomyProxy, bakeAnatomy } from './anatomy_proxy.js';
 import { createSkinToneController } from './skin_tone.js';
 import { poseCorrection } from './pose_orientation.js';
+import { exportAvatarScene } from './avatar_export.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -588,6 +589,7 @@ function applyCharacterConfig(cfg) {
 let vrm = null;
 let bodySculpt = null;
 let skinToneController = null;
+let avatarExportAnimations = [];
 let sculptSettings = {};
 let genericAvatar = false;
 let avatarMixer = null;
@@ -729,6 +731,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
         return;
       }
       const loaded = gltf.userData.vrm;
+      avatarExportAnimations = gltf.animations || [];
       currentAvatarInput = character && typeof character === 'object' ? character : null;
       if (vrm) {
         bodySculpt?.dispose(); bodySculpt = null;
@@ -1307,6 +1310,21 @@ function postToHost(obj) {
 function handleHostCommand(msg) {
   if (!msg || typeof msg !== 'object') return;
   switch (msg.cmd) {
+    case 'exportAvatar': {
+      void (async () => {
+        try {
+          if (!vrm || !window.parent?.infliction?.exportAvatar) throw new Error('Avatar oder Exportfunktion fehlt.');
+          const bytes = await exportAvatarScene(vrm.scene, avatarExportAnimations);
+          let binary = '';
+          for (let i=0; i<bytes.length; i+=0x8000) binary += String.fromCharCode(...bytes.subarray(i,i+0x8000));
+          const output = await window.parent.infliction.exportAvatar({path:msg.path, base64:btoa(binary)});
+          postToHost({event:'avatarExported',requestId:msg.requestId,...output});
+        } catch (error) {
+          postToHost({event:'avatarExportError',requestId:msg.requestId,message:String(error?.message||error)});
+        }
+      })();
+      break;
+    }
     case 'loadVrm':
       loadVrm(msg.url, msg.requestId, null, msg.character || (msg.legacyGenerated ? readStoredJson('inflictionAraCharacter', null) : null), msg.modelId);
       break;

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("infliction", {
   getSceneImage: id => ipcRenderer.invoke("avatar:getSceneImage", id),
   loadAvatarPath: (filePath) => ipcRenderer.invoke("avatar:loadPath", String(filePath || "")),
   saveGeneratedAvatar: (payload) => ipcRenderer.invoke("avatar:saveGenerated", payload),
+  exportAvatar: (payload) => ipcRenderer.invoke("avatar:export", payload),
   importGarment: (filePath) => ipcRenderer.invoke("avatar:importGarment", String(filePath || "")),
   getGarment: (id) => ipcRenderer.invoke("avatar:getGarment", String(id || "")),
   setCompanionDesktopMode: (enabled) => ipcRenderer.invoke("companion:desktopMode", !!enabled),

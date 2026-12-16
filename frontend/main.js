@@ -332,6 +332,11 @@ ipcMain.handle("avatar:getGarment", async (event, id) => {
   return { id, base64:(await fs.promises.readFile(file)).toString("base64") };
 });
 
+ipcMain.handle("avatar:export", async (event, payload) => {
+  if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar export request.");
+  return require("./avatar_export_file.cjs").writeAvatarExport(payload?.path, payload?.base64);
+});
+
 ipcMain.handle("avatar:saveGenerated", async (event, payload) => {
   if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar generation request.");
   if (!payload || typeof payload.base64 !== "string" || payload.base64.length > 360 * 1024 * 1024) throw new Error("Ungültiger oder zu großer Avatar.");
