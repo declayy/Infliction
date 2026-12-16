@@ -423,3 +423,14 @@ The adapter uses the editable MHX2 assets and their retained notices under
 base pack from jsDelivr. The source meshes are finite variants. This does not
 provide arbitrary anatomical reconstruction from a photograph or a complete
 internal anatomical model.
+
+### Reference skin color
+
+When a reference image is provided for appearance matching, local face
+landmarks can be used to estimate a visible skin color. The agent can apply it
+with `avatar.customize` using `skinTone: "#RRGGBB"`. Set `skinTone` to
+`null` to restore the original colors. The runtime adjustment retains the
+original textures and is saved with the avatar preferences. Lighting, makeup
+and image processing can affect the estimate. The adjustment is not baked into
+the exported GLB. Use `npm run test:skin` in the frontend directory to check
+texture preservation and reset with a generated avatar.

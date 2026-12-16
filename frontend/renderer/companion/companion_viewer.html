@@ -67,6 +67,7 @@ import { DEFAULT_SCENE, updateSceneSettings } from './scene_settings.js';
 import { updateSculpt } from './body_sculpt.js';
 import { createBodySculpt } from './body_sculpt_mesh.js';
 import { attachAnatomyProxy, bakeAnatomy } from './anatomy_proxy.js';
+import { createSkinToneController } from './skin_tone.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -574,6 +575,10 @@ function applyCharacterConfig(cfg) {
     }
   }
   applyMaterialColors(cfg.Materials);
+  if ('SkinTone' in cfg) {
+    try { skinToneController?.apply(cfg.SkinTone); }
+    catch(error) { postToHost({event:'skinToneError',message:String(error?.message||error)}); }
+  }
 }
 
 // ═══════════════════════════════════════════════════
@@ -581,6 +586,7 @@ function applyCharacterConfig(cfg) {
 // ═══════════════════════════════════════════════════
 let vrm = null;
 let bodySculpt = null;
+let skinToneController = null;
 let sculptSettings = {};
 let genericAvatar = false;
 let avatarMixer = null;
@@ -758,6 +764,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       if (!loaded && gltf.animations?.length) avatarMixer = new THREE.AnimationMixer(avatarScene);
       scene.add(avatarScene);
       vrm = loaded || { scene: avatarScene, expressionManager: null, humanoid: null, update: () => {} };
+      skinToneController = createSkinToneController(avatarScene, rawGarmentBone('head'));
       anatomyError = '';
       if (currentAvatarInput?.anatomy && currentAvatarInput.anatomy !== 'none' && !currentAvatarInput.anatomyBaked) {
         try {
@@ -1291,6 +1298,7 @@ function handleHostCommand(msg) {
     case 'clearVrm':
       if (vrm) {
         bodySculpt?.dispose(); bodySculpt = null;
+        skinToneController = null;
         anatomyProxy?.dispose(); anatomyProxy = null; anatomyError = '';
         activeGarments.forEach(garment => garment.dispose()); activeGarments.clear();
         scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); vrm = null;
@@ -1516,10 +1524,25 @@ function handleHostCommand(msg) {
     case 'setMaterial': {
       const materials = msg.materials && typeof msg.materials === 'object' ? msg.materials : {};
       applyMaterialColors(materials);
+      if (characterConfig?.SkinTone) skinToneController?.apply(characterConfig.SkinTone);
       characterConfig ||= {};
       characterConfig.Materials ||= {};
       Object.assign(characterConfig.Materials, materials);
       saveCharacterConfig();
+      break;
+    }
+    case 'setSkinTone': {
+      try {
+        const ok=!!skinToneController?.apply(msg.tone);
+        if(ok) {
+          characterConfig ||= {};
+          characterConfig.SkinTone=msg.tone;
+          saveCharacterConfig();
+        }
+        postToHost({event:'skinToneChanged',requestId:msg.requestId,ok,capabilities:getCapabilities()});
+      } catch(error) {
+        postToHost({event:'skinToneChanged',requestId:msg.requestId,ok:false,message:String(error?.message||error)});
+      }
       break;
     }
     case 'setLight':
@@ -1568,7 +1591,7 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, skinToneAvailable:!!skinToneController?.available, skinTone:characterConfig?.SkinTone || null, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.

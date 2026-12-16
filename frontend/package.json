@@ -10,6 +10,7 @@
     "start": "electron .",
     "test": "node --test",
     "test:anatomy": "node scripts/anatomy-runner.cjs",
+    "test:skin": "node scripts/skin-runner.cjs",
     "backend": "python backend/server.py",
     "build:backend": "python ../backend/build_exe.py",
     "dist": "npm run build:backend && electron-builder --win portable",

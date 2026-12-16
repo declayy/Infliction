@@ -2530,6 +2530,23 @@ async function sendMessage(options = {}) {
       return;
     }
   }
+  const wantsSkinTone = images.length > 0 && (wantsReferenceShape ||
+    /haut(farbe|ton)|skin\s*(tone|color|colour)|complexion/i.test(text));
+  if (wantsSkinTone) {
+    referenceShapePending = true;
+    try {
+      const {estimateReferenceSkinTone} = await import("./companion/skin_tone.js");
+      const tone = await estimateReferenceSkinTone(images.map(image => image.dataUrl));
+      if (tone) messageText += "\n\nLokal geschätzte sichtbare Hautfarbe: " + tone
+        + ". Falls die gewünschte Anpassung die Hautfarbe umfasst, verwende avatar.customize mit skinTone. Licht beeinflusst die Schätzung.";
+    } catch (error) {
+      uiNote("Hautfarbschätzung nicht verfügbar: " + (error?.message || String(error)));
+    } finally { referenceShapePending = false; }
+    if (state.pendingImages !== images || input.value.trim() !== text) {
+      setStatus("Eingabe wurde während der Bildanalyse geändert. Bitte erneut senden.");
+      return;
+    }
+  }
   input.value = "";
   autoGrow();
   const imageMarkup = images.map((image) => `<img class="chat-image" src="${image.dataUrl}" alt="${escapeHtml(image.name)}">`).join("");
@@ -6289,7 +6306,7 @@ function handleCompanionViewerMessage(event) {
     pendingStudioScenes.delete(message.requestId);
     resolve?.(!!message.ok);
   }
-  if (message.event === "sculptChanged") {
+  if (message.event === "sculptChanged" || message.event === "skinToneChanged") {
     const resolve = pendingSculpts.get(message.requestId);
     pendingSculpts.delete(message.requestId);
     if (message.capabilities) {
@@ -6298,7 +6315,7 @@ function handleCompanionViewerMessage(event) {
         method:"POST", body:JSON.stringify({...companionCapabilities, viewerReady:true})
       }).catch(() => {});
     }
-    if (message.message) setStatus("Skulptur: " + message.message);
+    if (message.message) setStatus((message.event === "skinToneChanged" ? "Hautfarbe: " : "Skulptur: ") + message.message);
     if (resolve) void companionCapabilitiesPublished.finally(() => resolve(!!message.ok));
   }
   if (message.event === "sculptMeasurements") {
@@ -6753,7 +6770,17 @@ async function pollCompanionCommands() {
         const materialNames = new Set((companionCapabilities.materials || []).map((name) => name.toLowerCase()));
         const morphsValid = Object.entries(morphs).every(([name, value]) => morphNames.has(name.toLowerCase()) && typeof value === "number" && Number.isFinite(value) && value >= -1 && value <= 1);
         const materialsValid = Object.entries(materials).every(([name, value]) => materialNames.has(name.toLowerCase()) && /^#[0-9a-f]{6}$/i.test(String(value)));
-        result = companionCapabilities.loaded && Object.keys(morphs).length + Object.keys(materials).length > 0 && morphsValid && materialsValid;
+        const hasTone = Object.hasOwn(args, "skinTone");
+        const toneValid = !hasTone || (companionCapabilities.skinToneAvailable &&
+          (args.skinTone === null || (typeof args.skinTone === "string" && /^#[0-9a-f]{6}$/i.test(args.skinTone))));
+        result = companionCapabilities.loaded && Object.keys(morphs).length + Object.keys(materials).length + Number(hasTone) > 0 && morphsValid && materialsValid && toneValid;
+        if (result && hasTone) result = await new Promise(resolve => {
+          const timer = window.setTimeout(() => { pendingSculpts.delete(task.id); resolve(false); }, 15000);
+          pendingSculpts.set(task.id, ok => { window.clearTimeout(timer); resolve(ok); });
+          if (!sendCompanionCommand({cmd:"setSkinTone", tone:args.skinTone, requestId:task.id})) {
+            window.clearTimeout(timer); pendingSculpts.delete(task.id); resolve(false);
+          }
+        });
         if (result && Object.keys(morphs).length) sendCompanionCommand({ cmd: "setMorphs", morphs });
         if (result && Object.keys(materials).length) sendCompanionCommand({ cmd: "setMaterial", materials });
       } else if (task.command === "avatar.visibility") {
