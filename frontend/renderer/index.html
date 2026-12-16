@@ -133,6 +133,12 @@
           <div><strong>Infliction Companion</strong><div id="companionStatus" class="companion-status">3D-Viewer wird geladen…</div></div>
         </div>
         <div class="companion-stage"><iframe id="companionViewer" src="/companion/companion_viewer.html" title="3D Companion Avatar" allow="autoplay"></iframe><div class="companion-stage-label" id="companionAvatarLabel">Lade eingebautes GC-Startmodell …</div></div>
+        <div class="companion-studio">
+          <div class="companion-studio-title">Avatar Studio · Prompt & Stimme</div>
+          <textarea id="companionStudioPrompt" rows="2" placeholder="Beschreibe Aussehen, Kleidung, Ausdruck oder Bewegung …"></textarea>
+          <div class="companion-studio-actions"><button id="companionStudioImage" title="Geordnete Referenzbilder hinzufügen">Referenzbilder</button><button id="companionStudioVoice" title="Sprachbefehl aufnehmen">Mikrofon</button><button id="companionStudioSend" title="Prompt an Infliction senden">Ausführen</button></div>
+          <div id="companionStudioRefs" class="companion-studio-refs" aria-live="polite">Keine Referenzbilder angehängt</div>
+        </div>
         <div class="companion-prompt-card">
           <div class="companion-prompt-title">Steuerung per Prompt und Stimme</div>
           <p>Beschreibe im Agent-Chat, wie dein Companion aussehen oder reagieren soll. Infliction prüft die Fähigkeiten des aktiven Modells und wendet passende Änderungen an.</p>

@@ -5968,12 +5968,15 @@ function validateCompanionMotion(args) {
 
 let companionVoiceRecognition = null;
 function sendCompanionOverlayPrompt() {
-  const prompt = $("#companionOverlayPrompt");
+  const prompt = document.body.classList.contains("avatar-overlay")
+    ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
   const input = $("#input");
   if (!prompt?.value.trim() || !input) return;
   input.value = prompt.value.trim();
   prompt.value = "";
-  prompt.placeholder = "Companion per Prompt steuern …";
+  if (prompt.id === "companionOverlayPrompt") prompt.placeholder = "Companion per Prompt steuern …";
+  const refs = $("#companionStudioRefs");
+  if (refs) refs.textContent = "Referenzen werden an den Agenten gesendet …";
   void sendMessage();
 }
 
@@ -5991,7 +5994,8 @@ function startCompanionVoiceInput() {
   recognition.interimResults = true;
   recognition.onresult = (event) => {
     const transcript = Array.from(event.results).map((result) => result[0]?.transcript || "").join("").trim();
-    $("#companionOverlayPrompt").value = transcript;
+    const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
+    if (prompt) prompt.value = transcript;
   };
   recognition.onerror = (event) => {
     const status = $("#companionStatus");
@@ -5999,7 +6003,8 @@ function startCompanionVoiceInput() {
   };
   recognition.onend = () => {
     companionVoiceRecognition = null;
-    if ($("#companionOverlayPrompt")?.value.trim()) sendCompanionOverlayPrompt();
+    const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
+    if (prompt?.value.trim()) sendCompanionOverlayPrompt();
   };
   recognition.start();
 }
@@ -6587,9 +6592,17 @@ function bindUI() {
     const files = Array.from(event.target.files || []);
     const startOrder = state.pendingImages.length + (state.pendingImageLoads || 0);
     files.forEach((file, index) => loadImageFile(file, startOrder + index));
-    if (files.length) $("#companionOverlayPrompt").placeholder = `${files.length} Referenzbild(er) hinzugefügt · Änderungswunsch …`;
+    if (files.length) {
+      $("#companionOverlayPrompt").placeholder = `${files.length} Referenzbild(er) hinzugefügt · Änderungswunsch …`;
+      const refs = $("#companionStudioRefs");
+      if (refs) refs.textContent = `${state.pendingImages.length + files.length} Referenzbilder in gewählter Reihenfolge`;
+    }
     event.target.value = "";
   });
+  $("#companionStudioImage")?.addEventListener("click", () => $("#companionOverlayImageFile")?.click());
+  $("#companionStudioVoice")?.addEventListener("click", startCompanionVoiceInput);
+  $("#companionStudioSend")?.addEventListener("click", sendCompanionOverlayPrompt);
+  $("#companionStudioPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) sendCompanionOverlayPrompt(); });
   $("#companionOverlayPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter") sendCompanionOverlayPrompt(); });
   $("#companionOverlayVoice")?.addEventListener("click", startCompanionVoiceInput);
   window.addEventListener("message", handleCompanionViewerMessage);

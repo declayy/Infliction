@@ -495,6 +495,13 @@ body:not(.art-motes) .design-motes { display: none; }
 .companion-stage { position: relative; height: min(52vh, 500px); min-height: 260px; margin: 0 12px; overflow: hidden; border: 1px solid var(--ui-edge); border-radius: 9px; background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--violet-hot) 20%, transparent), transparent 68%); }
 .companion-stage iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
 .companion-stage-label { position: absolute; inset: auto 0 12px; text-align: center; color: var(--ui-muted); font: 10px system-ui; pointer-events: none; }
+.companion-studio { margin: 10px 12px; padding: 10px; border: 1px solid var(--ui-edge); border-radius: 8px; background: color-mix(in srgb, var(--abyss) 72%, transparent); }
+.companion-studio-title { margin-bottom: 7px; color: var(--ui-text); font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.companion-studio textarea { display: block; width: 100%; min-height: 48px; resize: vertical; border: 1px solid var(--ui-edge); border-radius: 6px; padding: 8px; outline: none; background: color-mix(in srgb, #08070b 80%, transparent); color: var(--ui-text); font: 11px/1.5 system-ui; }
+.companion-studio-actions { display: flex; justify-content: flex-end; gap: 5px; margin-top: 6px; }
+.companion-studio-actions button { padding: 5px 8px; border: 1px solid var(--ui-edge); border-radius: 6px; background: color-mix(in srgb, var(--violet-hot) 13%, transparent); color: var(--ui-text); font-size: 9px; cursor: pointer; }
+.companion-studio-actions button:hover { border-color: var(--ui-edge-strong); }
+.companion-studio-refs { margin-top: 5px; color: var(--ui-muted); font-size: 9px; overflow-wrap: anywhere; }
 body:not(.avatar-overlay) .companion-overlay-controls { display: none; }
 body:not(.avatar-overlay) #companionOverlayReturn { display: none; }
 body.avatar-overlay { min-width: 0; min-height: 0; overflow: hidden; background: transparent !important; }
@@ -506,7 +513,8 @@ body.avatar-overlay #panel-companion .panel-head { height: 34px; padding: 3px 8p
 body.avatar-overlay #panel-companion .panel-head button { -webkit-app-region: no-drag; }
 body.avatar-overlay #companionOpenAvatar, body.avatar-overlay #companionDesktopMode, body.avatar-overlay #companionRefresh { display: none !important; }
 body.avatar-overlay #panel-companion .companion-card,
-body.avatar-overlay #panel-companion .companion-prompt-card { display: none !important; }
+body.avatar-overlay #panel-companion .companion-prompt-card,
+body.avatar-overlay #panel-companion .companion-studio { display: none !important; }
 body.avatar-overlay #panel-companion .companion-stage { position: absolute; inset: 70px 0 0; height: auto; min-height: 0; margin: 0; border: 0; background: transparent; }
 body.avatar-overlay #panel-companion .companion-stage iframe { background: transparent; }
 body.avatar-overlay #panel-companion .panel-head > span { font-size: 10px; }
