@@ -2345,30 +2345,56 @@ async function fitCurrentAvatarGeometry(images) {
   return "sculpt";
 }
 async function fitAvatarFromReference(images) {
-  if (companionCapabilities.loaded) {
-    if (!companionCapabilities.sculptRegions?.length) throw new Error("Das geladene Rig unterstützt keine Geometrieanpassung.");
-    return fitCurrentAvatarGeometry(images);
-  }
-  const { analyzeReferences } = await import("./companion/reference_shape.js");
-  const shape = await analyzeReferences(images.map(image => image.dataUrl));
-  if (!shape) throw new Error("Für die Schätzung muss das Gesicht oder der Oberkörper frontal und ausreichend groß sichtbar sein.");
-  setStatus("Avatar wird mit den geschätzten Proportionen erzeugt …");
-  const requestId = "reference-" + Date.now();
-  const result = await new Promise((resolve) => {
-    const timer = window.setTimeout(() => {
-      pendingAvatarGenerations.delete(requestId);
-      resolve({ event:"avatarGenerationError", message:"Zeitlimit bei der Avatar-Erzeugung." });
-    }, 240000);
-    pendingAvatarGenerations.set(requestId, (message) => { window.clearTimeout(timer); resolve(message); });
-    if (!sendCompanionCommand({ cmd:"generateAvatar", input:{ modifiers:shape.modifiers }, requestId })) {
-      window.clearTimeout(timer);
-      pendingAvatarGenerations.delete(requestId);
-      resolve({ event:"avatarGenerationError", message:"Avatar-Viewer ist nicht erreichbar." });
-    }
+  const { fitAvatarToReferences } = await import("./companion/reference_avatar_fit.js");
+  return fitAvatarToReferences({
+    images,
+    loaded: companionCapabilities.loaded,
+    estimateShape: async references => {
+      const { analyzeReferences } = await import("./companion/reference_shape.js");
+      return analyzeReferences(references.map(image => image.dataUrl));
+    },
+    generate: async shape => {
+      setStatus("Avatar wird mit den geschätzten Proportionen erzeugt …");
+      const requestId = "reference-" + Date.now();
+      const generated = await new Promise(resolve => {
+        const timer = window.setTimeout(() => {
+          pendingAvatarGenerations.delete(requestId);
+          resolve({ event:"avatarGenerationError", message:"Zeitlimit bei der Avatar-Erzeugung." });
+        }, 240000);
+        pendingAvatarGenerations.set(requestId, message => { window.clearTimeout(timer); resolve(message); });
+        if (!sendCompanionCommand({ cmd:"generateAvatar", input:{ modifiers:shape.modifiers }, requestId })) {
+          window.clearTimeout(timer);
+          pendingAvatarGenerations.delete(requestId);
+          resolve({ event:"avatarGenerationError", message:"Avatar-Viewer ist nicht erreichbar." });
+        }
+      });
+      if (generated.event !== "avatarGenerated") throw new Error(generated.message || "Avatar-Erzeugung fehlgeschlagen.");
+      await api("/api/companion/renderer/activate", { method:"POST" });
+    },
+    fitGeometry: async references => {
+      if (!companionCapabilities.loaded || !companionCapabilities.sculptRegions?.length) return false;
+      await fitCurrentAvatarGeometry(references);
+      return true;
+    },
+    fitSkinTone: async references => {
+      if (!companionCapabilities.loaded || !companionCapabilities.skinToneAvailable) return false;
+      const { estimateReferenceSkinTone } = await import("./companion/skin_tone.js");
+      const tone = await estimateReferenceSkinTone(references.map(image => image.dataUrl));
+      if (!tone) return false;
+      const requestId = "skin-reference-" + Date.now();
+      const applied = await new Promise(resolve => {
+        const timer = window.setTimeout(() => { pendingSculpts.delete(requestId); resolve(false); }, 15000);
+        pendingSculpts.set(requestId, ok => { window.clearTimeout(timer); resolve(ok); });
+        if (!sendCompanionCommand({ cmd:"setSkinTone", tone, requestId })) {
+          window.clearTimeout(timer);
+          pendingSculpts.delete(requestId);
+          resolve(false);
+        }
+      });
+      if (applied) await api("/api/companion/renderer/activate", { method:"POST" });
+      return applied;
+    },
   });
-  if (result.event !== "avatarGenerated") throw new Error(result.message || "Avatar-Erzeugung fehlgeschlagen.");
-  await api("/api/companion/renderer/activate", { method:"POST" });
-  return "generated";
 }
 
 async function learnReferenceMotion(images, intent, description) {
@@ -2592,9 +2618,13 @@ async function sendMessage(options = {}) {
     referenceShapePending = true;
     try {
       setStatus("Referenzproportionen werden lokal geschätzt …");
-      const fitMode = await fitAvatarFromReference(images);
+      const fitResult = await fitAvatarFromReference(images);
       addMessage("user", escapeHtml(text) + images.map(image => `<img class="chat-image" src="${image.dataUrl}" alt="Referenz">`).join(""));
-      addMessage("assistant", fitMode === "sculpt" ? "Der aktuelle Avatar wurde anhand sichtbarer Proportionen angepasst und gespeichert." : "Ara-Avatar mit geschätzten Körper- und/oder Gesichtsproportionen erzeugt und gespeichert.");
+      const summary = fitResult.generated ? "Ara-Avatar aus den geschätzten Referenzproportionen erzeugt." : "Der bestehende Avatar wurde angepasst.";
+      const applied = [fitResult.geometryApplied ? "Körper- und Gesichtsform verfeinert" : "",
+        fitResult.skinToneApplied ? "Hautfarbe abgeglichen" : ""].filter(Boolean);
+      const warning = fitResult.warnings.length ? ` Feinpassung eingeschränkt: ${fitResult.warnings.join("; ")}.` : "";
+      addMessage("assistant", escapeHtml(`${summary}${applied.length ? ` ${applied.join(" und ")}.` : ""}${warning}`));
       if (state.pendingImages === images && input.value.trim() === text) {
         input.value = "";
         state.pendingImages = [];
