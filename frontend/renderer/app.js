@@ -6015,6 +6015,18 @@ function handleCompanionViewerMessage(event) {
     const status = $("#companionStatus");
     if (status) { status.textContent = `VRM konnte nicht geladen werden: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
   }
+  if (message.event === "motionLearned" && message.source === "bvh") {
+    companionCapabilities.motions = [...new Set([...(companionCapabilities.motions || []), message.name])];
+    const refs = $("#companionStudioRefs");
+    if (refs) refs.textContent = `BVH-Bewegung „${message.name}“ gelernt · ${message.frames} Keyframes · ${message.bones} Bones`;
+    const status = $("#companionStatus");
+    if (status) { status.textContent = `Bewegung „${message.name}“ ist per Prompt/Voice abspielbar.`; status.classList.add("online"); }
+    void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ ...companionCapabilities, viewerReady: true }) }).catch(() => {});
+  }
+  if (message.event === "motionImportError") {
+    const status = $("#companionStatus");
+    if (status) { status.textContent = `BVH-Import fehlgeschlagen: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
+  }
   if (message.event === "avatarGenerated" || message.event === "avatarGenerationError") {
     const pending = pendingAvatarGenerations.get(message.requestId);
     if (pending) { pendingAvatarGenerations.delete(message.requestId); pending(message); }
@@ -6817,6 +6829,18 @@ function bindUI() {
     })();
   });
   $("#companionStudioImage")?.addEventListener("click", () => $("#companionStudioVideoFile")?.click());
+  $("#companionStudioBvh")?.addEventListener("click", () => $("#companionStudioBvhFile")?.click());
+  $("#companionStudioBvhFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { setStatus("BVH-Dateien dürfen höchstens 8 MiB groß sein."); return; }
+    try {
+      const text = await file.text();
+      if (!sendCompanionCommand({ cmd: "learnBvh", name: file.name, text })) throw new Error("Avatar-Viewer ist nicht erreichbar.");
+      setStatus(`BVH-Motion „${file.name}“ wird importiert …`);
+    } catch (error) { setStatus(`BVH-Import fehlgeschlagen: ${error?.message || String(error)}`); }
+  });
   $("#companionStudioVideoFile")?.addEventListener("change", async (event) => {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
