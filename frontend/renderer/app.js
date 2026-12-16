@@ -2250,6 +2250,8 @@ function loadImageFile(file, order = state.pendingImages.length) {
     setStatus("Bis zu 8 Referenzbilder mit zusammen höchstens 32 MiB werden unterstützt.");
     return;
   }
+  const reservedOrder = Math.max(Number(order) || 0, state.pendingNextImageOrder || 0);
+  state.pendingNextImageOrder = reservedOrder + 1;
   state.pendingImageLoads = (state.pendingImageLoads || 0) + 1;
   state.pendingImageBytes += file.size;
   const generation = state.pendingImageGeneration;
@@ -2264,7 +2266,7 @@ function loadImageFile(file, order = state.pendingImages.length) {
       setStatus("Das Bild ist ungültig oder zu groß.");
       return;
     }
-    state.pendingImages.push({ name: file.name, mimeType: file.type, data, dataUrl, size: file.size, order });
+    state.pendingImages.push({ name: file.name, mimeType: file.type, data, dataUrl, size: file.size, order: reservedOrder });
     state.pendingImages.sort((a, b) => a.order - b.order);
     renderPendingImage();
     setStatus("Bild angehängt. Es wird ausschließlich lokal analysiert.");
@@ -6063,6 +6065,66 @@ function sendCompanionOverlayPrompt() {
   void sendMessage();
 }
 
+async function loadCompanionVideoReference(file) {
+  if (!file || file.size > 64 * 1024 * 1024) {
+    setStatus("Videoreferenzen dürfen höchstens 64 MiB groß sein.");
+    return;
+  }
+  if ((state.pendingImages?.length || 0) + (state.pendingImageLoads || 0) + (state.pendingVideoReservations || 0) >= 8) {
+    setStatus("Für Video-Frames sind mindestens zwei freie Bildplätze erforderlich.");
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.preload = "metadata";
+  video.src = url;
+  try {
+    await new Promise((resolve, reject) => {
+      video.onloadedmetadata = resolve;
+      video.onerror = () => reject(new Error("Video konnte nicht geöffnet werden."));
+    });
+    if (!Number.isFinite(video.duration) || video.duration <= 0 || video.duration > 120) {
+      throw new Error("Videoclips müssen zwischen 0 und 120 Sekunden lang sein.");
+    }
+    const freeSlots = 8 - (state.pendingImages?.length || 0) - (state.pendingImageLoads || 0) - (state.pendingVideoReservations || 0);
+    const frameCount = Math.min(8, freeSlots, Math.max(2, Math.ceil(video.duration / 2)));
+    state.pendingVideoReservations = (state.pendingVideoReservations || 0) + frameCount;
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1280 / (video.videoWidth || 1280), 720 / (video.videoHeight || 720));
+    canvas.width = Math.max(1, Math.round((video.videoWidth || 1280) * scale));
+    canvas.height = Math.max(1, Math.round((video.videoHeight || 720) * scale));
+    const context = canvas.getContext("2d", { alpha: false });
+    const startOrder = Math.max(state.pendingNextImageOrder || 0, state.pendingImages.length + (state.pendingImageLoads || 0));
+    state.pendingNextImageOrder = startOrder + frameCount;
+    for (let index = 0; index < frameCount; index += 1) {
+      const time = video.duration * ((index + 0.5) / frameCount);
+      await new Promise((resolve, reject) => {
+        video.onseeked = resolve;
+        video.onerror = () => reject(new Error("Video-Frame konnte nicht dekodiert werden."));
+        video.currentTime = Math.min(video.duration - 0.001, time);
+      });
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      if (!blob) throw new Error("Video-Frame konnte nicht als Bild gespeichert werden.");
+      loadImageFile(new File([blob], `${file.name}-frame-${String(index + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }), startOrder + index);
+      state.pendingVideoReservations = Math.max(0, state.pendingVideoReservations - 1);
+    }
+    const refs = $("#companionStudioRefs");
+    if (refs) refs.textContent = `${frameCount} geordnete Frames aus ${file.name} angehängt`;
+    const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
+    if (prompt && !prompt.value.trim()) prompt.placeholder = "Videobewegung angehängt · beschreibe, was der Avatar nachmachen soll …";
+    setStatus(`${frameCount} Videoframes lokal extrahiert und angehängt.`);
+  } catch (error) {
+    state.pendingVideoReservations = 0;
+    setStatus(error?.message || "Videoreferenz fehlgeschlagen.");
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function captureCompanionScreen() {
   const status = $("#companionStatus");
   const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
@@ -6738,16 +6800,23 @@ function bindUI() {
   $("#companionOverlayImage")?.addEventListener("click", () => $("#companionOverlayImageFile")?.click());
   $("#companionOverlayImageFile")?.addEventListener("change", (event) => {
     const files = Array.from(event.target.files || []);
-    const startOrder = state.pendingImages.length + (state.pendingImageLoads || 0);
-    files.forEach((file, index) => loadImageFile(file, startOrder + index));
-    if (files.length) {
-      $("#companionOverlayPrompt").placeholder = `${files.length} Referenzbild(er) hinzugefügt · Änderungswunsch …`;
-      const refs = $("#companionStudioRefs");
-      if (refs) refs.textContent = `${state.pendingImages.length + files.length} Referenzbilder in gewählter Reihenfolge`;
-    }
     event.target.value = "";
+    void (async () => {
+      for (const file of files) {
+        if (file.type.startsWith("video/")) await loadCompanionVideoReference(file);
+        else loadImageFile(file, state.pendingNextImageOrder || state.pendingImages.length + (state.pendingImageLoads || 0));
+      }
+    })();
   });
-  $("#companionStudioImage")?.addEventListener("click", () => $("#companionOverlayImageFile")?.click());
+  $("#companionStudioImage")?.addEventListener("click", () => $("#companionStudioVideoFile")?.click());
+  $("#companionStudioVideoFile")?.addEventListener("change", async (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    for (const file of files) {
+      if (file.type.startsWith("video/")) await loadCompanionVideoReference(file);
+      else loadImageFile(file, state.pendingNextImageOrder || state.pendingImages.length + (state.pendingImageLoads || 0));
+    }
+  });
   $("#companionStudioVoice")?.addEventListener("click", startCompanionVoiceInput);
   $("#companionStudioSend")?.addEventListener("click", sendCompanionOverlayPrompt);
   $("#companionStudioPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) sendCompanionOverlayPrompt(); });
