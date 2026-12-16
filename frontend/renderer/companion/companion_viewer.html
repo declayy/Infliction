@@ -171,6 +171,44 @@ const OUTFIT_MARKERS = {
 };
 let supportedOutfits = [];
 let selectedOutfit = localStorage.getItem('inflictionCompanionOutfit') || '';
+let garmentVisibility = readStoredJson('inflictionCompanionGarmentVisibility', {});
+
+function setGarmentVisibility(targets, visible) {
+  if (!vrm || !Array.isArray(targets) || typeof visible !== 'boolean') return false;
+  const wanted = new Set(targets.map(name => String(name).trim().toLowerCase()).filter(Boolean));
+  if (!wanted.size) return false;
+  let changed = 0;
+  vrm.scene.traverse(obj => {
+    if (!obj.isMesh) return;
+    if (wanted.has(String(obj.name || '').trim().toLowerCase())) {
+      obj.visible = visible;
+      changed++;
+    }
+    for (const material of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
+      if (material && wanted.has(String(material.name || '').trim().toLowerCase())) {
+        material.visible = visible;
+        changed++;
+      }
+    }
+  });
+  if (!changed) return false;
+  for (const name of wanted) garmentVisibility[name] = visible;
+  localStorage.setItem('inflictionCompanionGarmentVisibility', JSON.stringify(garmentVisibility));
+  return true;
+}
+
+function applyStoredGarmentVisibility() {
+  if (!vrm) return;
+  vrm.scene.traverse(obj => {
+    if (!obj.isMesh) return;
+    const meshState = garmentVisibility[String(obj.name || '').trim().toLowerCase()];
+    if (typeof meshState === 'boolean') obj.visible = meshState;
+    for (const material of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
+      const materialState = garmentVisibility[String(material?.name || '').trim().toLowerCase()];
+      if (material && typeof materialState === 'boolean') material.visible = materialState;
+    }
+  });
+}
 
 function discoverOutfits() {
   const names = [];
@@ -354,6 +392,7 @@ function loadVrm(url) {
       if (avatarMixer) gltf.animations.forEach(clip => avatarMixer.clipAction(clip).play());
       supportedOutfits = discoverOutfits();
       if (selectedOutfit && supportedOutfits.includes(selectedOutfit)) applyOutfit(selectedOutfit);
+      applyStoredGarmentVisibility();
 
       // Apply saved character config (morphs + colors)
       if (characterConfig) applyCharacterConfig(characterConfig);
@@ -672,6 +711,9 @@ function handleHostCommand(msg) {
     }
     case 'setOutfit':
       postToHost({ event: 'outfitChanged', ok: applyOutfit(msg.outfit), outfit: String(msg.outfit || '') });
+      break;
+    case 'setGarmentVisibility':
+      postToHost({ event: 'garmentVisibilityChanged', ok: setGarmentVisibility(msg.targets, msg.visible) });
       break;
     case 'learnMotion': {
       const name = String(msg.name || '').trim().slice(0, 80);

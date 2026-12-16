@@ -6231,6 +6231,11 @@ async function pollCompanionCommands() {
         result = companionCapabilities.loaded && Object.keys(morphs).length + Object.keys(materials).length > 0 && morphsValid && materialsValid;
         if (result && Object.keys(morphs).length) sendCompanionCommand({ cmd: "setMorphs", morphs });
         if (result && Object.keys(materials).length) sendCompanionCommand({ cmd: "setMaterial", materials });
+      } else if (task.command === "avatar.visibility") {
+        const available = new Map((companionCapabilities.garmentMeshes || []).map((name) => [name.toLowerCase(), name]));
+        const targets = Array.isArray(args.targets) ? args.targets.map((name) => available.get(String(name).toLowerCase())) : [];
+        result = companionCapabilities.loaded && targets.length > 0 && targets.every(Boolean) && typeof args.visible === "boolean";
+        if (result) sendCompanionCommand({ cmd: "setGarmentVisibility", targets, visible: args.visible });
       } else if (task.command === "avatar.learn_motion") {
         const motion = validateCompanionMotion(args);
         result = !!motion && sendCompanionCommand({ cmd: "learnMotion", ...motion });
