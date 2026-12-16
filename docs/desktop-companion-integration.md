@@ -340,3 +340,12 @@ background into the local scene library. The image is a flat background.
 Use `{"background":"transparent"}` to clear it or `{"reset":true}` to
 restore defaults. Scene settings are saved per avatar. Desktop mode keeps
 the background transparent.
+
+### Local model startup
+
+The default chat profile points to Qwen4. Select Gemma4 in the llama.cpp
+settings to use the second profile. The selected local profile starts on the
+first chat request when no llama.cpp server is running. An already running
+different model is left untouched; use the settings Start action to switch it.
+Model loading can require substantial RAM and time. The UI reports startup
+errors and keeps the unsent prompt available for retry.

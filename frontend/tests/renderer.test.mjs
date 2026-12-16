@@ -8,6 +8,7 @@ import { Window } from "happy-dom";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rendererDir = path.resolve(here, "../renderer");
 const htmlSource = await readFile(path.join(rendererDir, "index.html"), "utf8");
+const localModelsSource = await readFile(path.join(rendererDir, "local_models.js"), "utf8");
 const appSource = await readFile(path.join(rendererDir, "app.js"), "utf8");
 const appearanceSource = await readFile(path.join(rendererDir, "appearance.js"), "utf8").catch(() => "");
 const contextMenuSource = await readFile(path.join(rendererDir, "context-menu.js"), "utf8").catch(() => "");
@@ -36,6 +37,7 @@ async function makeRenderer(
     },
     workers: [], active_workers: 0, finished_workers: 0,
   },
+  productionDefault = false,
 ) {
   const window = new Window({ url });
   window.document.write(htmlSource.replace(/<script src="app\.js"><\/script>/, ""));
@@ -59,6 +61,7 @@ async function makeRenderer(
   const vaultGate = { ok: true, locked: vaultLocked };
   const elicitationGate = { request: null, decisions: [] };
   const approvalGate = { request: null, decisions: [] };
+  let runtimeState = llamaRuntimeStatus;
   const providers = [...seededProviders];
   const environments = [{
     path: ".venv", interpreter: ".venv/Scripts/python.exe", config: "home = C:/Python",
@@ -93,7 +96,11 @@ async function makeRenderer(
       url: "http://127.0.0.1:11434",
       error: "Server nicht gestartet oder nicht erreichbar unter http://127.0.0.1:11434.",
     });
-    if (parsed.pathname === "/api/llama-cpp/status") return ok(llamaRuntimeStatus);
+    if (parsed.pathname === "/api/llama-cpp/status") return ok(runtimeState);
+    if (parsed.pathname === "/api/llama-cpp/start" && method === "POST") {
+      runtimeState = {running:true, healthy:true, model_id:body.model_path.split(/[\\/]/).at(-1).replace(/\.gguf$/i, "")};
+      return ok(runtimeState);
+    }
     if (parsed.pathname === "/api/models") return ok({ models: modelList });
     if (parsed.pathname === "/api/knowledge/search") {
       return ok({ result: "REA Triage: read-only, 161 Eintraege" });
@@ -657,7 +664,8 @@ async function makeRenderer(
   window.TextDecoder = TextDecoder;
   if (storedSettings) window.localStorage.setItem("infliction.settings", JSON.stringify(storedSettings));
 
-  window.eval(contextMenuSource + "\n" + appearanceSource + "\n" + appSource + (extraSource ? "\n" + extraSource : ""));
+  const testedApp = productionDefault ? appSource : appSource.replace(/const DEFAULT_MODEL = "[^"]+";/, 'const DEFAULT_MODEL = "qwythos-v2-mtp-q6k:latest";');
+  window.eval(contextMenuSource + "\n" + appearanceSource + "\n" + localModelsSource + "\n" + testedApp + (extraSource ? "\n" + extraSource : ""));
   // happy-dom raeumt Timer beim close() nicht auf: Streams hier explizit stoppen.
   const nativeClose = window.close.bind(window);
   window.close = () => {
@@ -1292,7 +1300,35 @@ test("self-review refresh drops stale selection after a tab closes", async (t) =
   assert.equal(selfReviewRequests.length, 0);
 });
 
-test("chat uses Qwythos v2 MTP Q6 by default", async (t) => {
+test("production chat starts the configured Qwen profile on demand", async (t) => {
+  const { window, calls, chatRequests } = await makeRenderer(undefined, [], null, false, "", false, [], {running:false}, undefined, true);
+  t.after(() => window.close());
+  window.document.querySelector("#input").value = "Hello";
+  window.document.querySelector("#btnSend").click();
+  await waitFor(() => chatRequests.length === 1);
+  const start = calls.find(call => call.path === "/api/llama-cpp/start");
+  assert.match(start.body.model_path, /Qwen4-35B/);
+  assert.match(start.body.mmproj_path, /mmproj-BF16/);
+  assert.match(chatRequests[0].model, /^llama\.cpp::Qwen4-35B/);
+});
+
+test("production Gemma selection starts its own model and projector", async (t) => {
+  const { window, calls, chatRequests } = await makeRenderer(undefined, [], null, false, "", false, [], {running:false}, undefined, true);
+  t.after(() => window.close());
+  const profile = window.document.querySelector("#llamaModelProfile");
+  profile.value = "gemma4";
+  profile.dispatchEvent(new window.Event("change", {bubbles:true}));
+  window.document.querySelector("#input").value = "Hello";
+  window.document.querySelector("#btnSend").click();
+  await waitFor(() => chatRequests.length === 1);
+  const start = calls.find(call => call.path === "/api/llama-cpp/start");
+  assert.match(start.body.model_path, /Gemma4-12B/);
+  assert.match(start.body.mmproj_path, /mmproj-Gemma4/);
+  assert.equal(start.body.spec_type, "none");
+  assert.match(chatRequests[0].model, /^llama\.cpp::Gemma4-12B/);
+});
+
+test("legacy chat fixture preserves sampling settings", async (t) => {
   const { window, chatRequests } = await makeRenderer();
   t.after(() => window.close());
   const topP = window.document.querySelector("#setTopP");

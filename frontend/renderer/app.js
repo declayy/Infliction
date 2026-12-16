@@ -5,7 +5,8 @@
 const API = /^https?:$/.test(window.location.protocol)
   ? window.location.origin
   : "";
-const DEFAULT_MODEL = "qwythos-v2-mtp-q6k:latest";
+const DEFAULT_MODEL = "llama.cpp::Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002";
+const OLD_LOCAL_DEFAULT_MODEL = "qwythos-v2-mtp-q6k:latest";
 const PREVIOUS_DEFAULT_MODEL = "qwythos-v2-q4km:latest";
 const LEGACY_DEFAULT_MODEL = "pdurlej/qwythos-9b-claude-mythos-5-1m:Q4_K_M";
 const LOCAL_LLAMA_PROFILES = {
@@ -226,7 +227,7 @@ const normalizeSeed = (value) => {
   return Number.isInteger(num) ? Math.min(2147483647, Math.max(0, num)) : null;
 };
 state.settings.seed = normalizeSeed(state.settings.seed);
-if ([LEGACY_DEFAULT_MODEL, "hf.co/empero-ai/Qwythos-9B-v2-GGUF:Q4_K_M"].includes(state.settings.model)) {
+if ([OLD_LOCAL_DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, "hf.co/empero-ai/Qwythos-9B-v2-GGUF:Q4_K_M"].includes(state.settings.model)) {
   state.settings.model = DEFAULT_MODEL;
 }
 const settingsSchema = Number(state.settings.schemaVersion);
@@ -296,6 +297,10 @@ function selectLlamaModelProfile(profileId) {
   settings.specType = profile.specType;
   settings.specDraftNMax = profile.specDraftNMax;
   settings.toolCalling = true;
+  const filename = profile.modelPath.split(/[\\/]/).at(-1);
+  state.settings.model = "llama.cpp::" + filename.slice(0, -5);
+  persistSettings();
+  void loadSettings({ updateWorkspace:false });
   loadLlamaCppForm();
   persistSettings();
   void loadLlamaCppStatus();
@@ -2403,6 +2408,15 @@ async function sendMessage(options = {}) {
       setStatus("Avatar-Anpassung fehlgeschlagen: " + (error?.message || String(error)));
     } finally { referenceShapePending = false; }
     return;
+  }
+
+  if (window.InflictionLocalModels.selectedLocalProfile(state.settings, LOCAL_LLAMA_PROFILES)) {
+    const projectAtStart = proj.id;
+    if (!await ensureSelectedLocalModel()) return;
+    if (state.transitioning || proj.id !== projectAtStart || state.pendingImages !== images || input.value.trim() !== text) {
+      setStatus("Eingabe oder Projekt wurde während des Modellstarts geändert. Bitte erneut senden.");
+      return;
+    }
   }
 
   const wantsReferenceShape = images.length > 0
@@ -4827,6 +4841,27 @@ async function loadLlamaCppStatus() {
   }
 }
 
+let localModelStarting = null;
+async function ensureSelectedLocalModel() {
+  const { ensureLocalProfile } = window.InflictionLocalModels;
+  if (localModelStarting) {
+    setStatus("Lokales Modell lädt bereits.");
+    return false;
+  }
+  const settings = { model:state.settings.model, llamaCpp:{...state.settings.llamaCpp} };
+  const operation = ensureLocalProfile({ settings, profiles:LOCAL_LLAMA_PROFILES,
+    request:api, notify:setStatus });
+  localModelStarting = operation;
+  try {
+    await operation;
+    return state.settings.model === settings.model
+      && state.settings.llamaCpp.modelPath === settings.llamaCpp.modelPath;
+  } catch (error) {
+    setStatus("Lokales Modell: " + (error?.message || String(error)));
+    return false;
+  } finally { localModelStarting = null; }
+}
+
 async function startLlamaCpp() {
   const button = $("#llamaStart");
   persistLlamaCppForm();
@@ -5085,7 +5120,14 @@ async function loadSettings({ updateWorkspace = true } = {}) {
       if (mod.id === state.settings.model) o.selected = true;
       sel.appendChild(o);
     }
-    if (m.models.length && !m.models.find((x) => x.id === state.settings.model)) {
+    const { selectedLocalProfile } = window.InflictionLocalModels;
+    if (selectedLocalProfile(state.settings, LOCAL_LLAMA_PROFILES) && !m.models.some(x => x.id === state.settings.model)) {
+      const option = document.createElement("option");
+      option.value = state.settings.model;
+      option.textContent = LOCAL_LLAMA_PROFILES[state.settings.llamaCpp.profile].label + " · startet bei Bedarf";
+      sel.appendChild(option);
+      sel.value = state.settings.model;
+    } else if (m.models.length && !m.models.find((x) => x.id === state.settings.model)) {
       state.settings.model = m.models[0].id;
       sel.value = state.settings.model;
       persistSettings();
