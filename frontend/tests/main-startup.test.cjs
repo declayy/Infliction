@@ -39,7 +39,7 @@ function loadMainHarness(dirname = path.dirname(mainPath)) {
     fetch: async () => { throw new Error("backend offline"); },
     setTimeout: () => 0,
   };
-vm.runInNewContext(`${mainSource}\nmodule.exports.__resolveBackendCmd = resolveBackendCmd;\nmodule.exports.__resolveReaRuntime = resolveReaRuntime;\nmodule.exports.__runFallback = async (target) => {\n  mainWindow = target;\n  BACKEND_URL = "http://127.0.0.1:19432";\n  await loadBackend(61);\n};\nmodule.exports.__runLoad = async (target, retry = 0) => {\n  mainWindow = target;\n  BACKEND_URL = "http://127.0.0.1:19432";\n  await loadBackend(retry);\n};\nmodule.exports.__setFetch = (fn) => { fetch = fn; };\nmodule.exports.__backendToken = () => BACKEND_TOKEN;\nmodule.exports.__closeWindow = () => { mainWindow = null; };\nmodule.exports.__safeExternalUrl = safeExternalUrl;`, sandbox, { filename: mainPath });
+vm.runInNewContext(`${mainSource}\nmodule.exports.__resolveBackendCmd = resolveBackendCmd;\nmodule.exports.__resolveReaRuntime = resolveReaRuntime;\nmodule.exports.__runFallback = async (target) => {\n  mainWindow = target;\n  BACKEND_URL = "http://127.0.0.1:19432";\n  await loadBackend(301);\n};\nmodule.exports.__runLoad = async (target, retry = 0) => {\n  mainWindow = target;\n  BACKEND_URL = "http://127.0.0.1:19432";\n  await loadBackend(retry);\n};\nmodule.exports.__setFetch = (fn) => { fetch = fn; };\nmodule.exports.__backendToken = () => BACKEND_TOKEN;\nmodule.exports.__closeWindow = () => { mainWindow = null; };\nmodule.exports.__safeExternalUrl = safeExternalUrl;`, sandbox, { filename: mainPath });
   const api = sandbox.module.exports;
   api.__handlers = handlers;
   api.__externalCalls = externalCalls;
@@ -139,3 +139,4 @@ test("externe Links erlauben nur http(s)", async () => {
   ]);
   assert.equal(main.__safeExternalUrl("FILE:///C:/x"), null);
 });
+

@@ -215,7 +215,7 @@ function createWindow() {
     height: 950,
     minWidth: 980,
     minHeight: 600,
-    show: false,
+    show: true,
     backgroundColor: "#07050c",
     icon: path.join(__dirname, "assets", "infliction.ico"),
     title: "Infliction",
@@ -232,9 +232,12 @@ function createWindow() {
 
   // Frontend wird vom Backend ausgeliefert (http statt file://),
   // damit Monacos Web-Workers funktionieren.
-  loadBackend();
-
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  const startupPage = `<!doctype html><meta charset="utf-8"><title>Infliction startet</title>
+  <body style="margin:0;background:#07050c;color:#eee8f5;font:16px system-ui;display:grid;place-items:center;height:100vh">
+  <div style="text-align:center"><h1 style="letter-spacing:.25em">INFLICTION</h1>
+  <p>Backend und Desktop-Companion werden gestartet …</p></div></body>`;
+  mainWindow.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(startupPage))
+    .then(() => loadBackend()).catch(() => loadBackend());
   mainWindow.on("closed", () => (mainWindow = null));
 
   // Externe Links nie im Editor öffnen
@@ -291,7 +294,7 @@ async function loadBackend(retry = 0) {
   } catch (_) {
     /* noch nicht bereit */
   }
-  if (retry > 60) {
+  if (retry > 300) {
     // Ohne erfolgreichen Instanz-Handshake bekommt der Offline-Fallback keine API-Adresse.
     const win = liveMainWindow();
     if (!win) return;
