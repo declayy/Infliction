@@ -641,7 +641,7 @@ class McpElicitationDecisionReq(BaseModel):
 
 class CompanionCommandReq(BaseModel):
     model_config = {"extra": "forbid"}
-    command: Literal["avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.desktop_layout", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]
+    command: Literal["avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.wear", "avatar.unwear", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.desktop_layout", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -719,9 +719,12 @@ async def companion_status() -> dict[str, Any]:
 async def companion_command(request: CompanionCommandReq) -> dict[str, Any]:
     # Procedural character generation runs in Infliction's embedded Three.js viewer.
     # GC2 remains available for its native runtime commands, but cannot execute this renderer task.
-    if request.command in {"avatar.generate", "avatar.desktop_layout"}:
-        timeout = 240.0 if request.command == "avatar.generate" else 20.0
-        return await asyncio.to_thread(companion_bridge.submit, request.command, request.arguments, timeout)
+    if request.command in {"avatar.generate", "avatar.desktop_layout", "avatar.wear", "avatar.unwear"}:
+        timeout = 240.0 if request.command == "avatar.generate" else 90.0 if request.command in {"avatar.wear", "avatar.unwear"} else 20.0
+        result = await asyncio.to_thread(companion_bridge.submit, request.command, request.arguments, timeout)
+        if result.get("ok") and request.command in {"avatar.generate", "avatar.wear", "avatar.unwear"}:
+            companion_bridge.select_runtime("infliction-vrm")
+        return result
     gc_result = await asyncio.to_thread(gc_companion_command, request.command, request.arguments)
     if gc_result is not None:
         return gc_result

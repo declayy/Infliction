@@ -294,6 +294,28 @@ ipcMain.handle("dialog:openAvatarModel", async () => {
 
 ipcMain.handle("avatar:loadPath", async (_event, filePath) => loadAvatarFile(filePath));
 
+ipcMain.handle("avatar:importGarment", async (event, filePath) => {
+  if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted garment request.");
+  if (typeof filePath !== "string" || path.extname(filePath).toLowerCase() !== ".glb") throw new Error("Eine GLB-Datei ist erforderlich.");
+  const stat = await fs.promises.stat(filePath);
+  if (!stat.isFile() || stat.size > 100 * 1024 * 1024) throw new Error("Kleidung darf höchstens 100 MiB groß sein.");
+  const bytes = await fs.promises.readFile(filePath);
+  if (bytes.length < 20 || bytes.toString("ascii", 0, 4) !== "glTF") throw new Error("Ungültige GLB-Datei.");
+  const id = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+  const root = path.join(app.getPath("userData"), "companion-wardrobe");
+  await fs.promises.mkdir(root, { recursive:true });
+  await fs.promises.writeFile(path.join(root, id + ".glb"), bytes);
+  return { id, name:path.basename(filePath, path.extname(filePath)).slice(0, 80), base64:bytes.toString("base64") };
+});
+
+ipcMain.handle("avatar:getGarment", async (event, id) => {
+  if (!isTrustedAppSender(event.sender) || typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)) throw new Error("Ungültige Kleidung.");
+  const file = path.join(app.getPath("userData"), "companion-wardrobe", id + ".glb");
+  const stat = await fs.promises.stat(file);
+  if (!stat.isFile() || stat.size > 100 * 1024 * 1024) throw new Error("Kleidungsdatei fehlt oder ist zu groß.");
+  return { id, base64:(await fs.promises.readFile(file)).toString("base64") };
+});
+
 ipcMain.handle("avatar:saveGenerated", async (event, payload) => {
   if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar generation request.");
   if (!payload || typeof payload.base64 !== "string" || payload.base64.length > 360 * 1024 * 1024) throw new Error("Ungültiger oder zu großer Avatar.");

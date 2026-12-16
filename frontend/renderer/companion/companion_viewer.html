@@ -449,6 +449,50 @@ let vrm = null;
 let genericAvatar = false;
 let avatarMixer = null;
 let genericBones = new Map();
+const activeGarments = new Map();
+let wornGarmentRecords = readStoredJson('inflictionWornGarments', []);
+if (!Array.isArray(wornGarmentRecords)) wornGarmentRecords = [];
+
+function rawGarmentBone(name) {
+  if (!name) return null;
+  return vrm?.humanoid?.getRawBoneNode(name) || genericBones.get(name) || null;
+}
+async function wearGarment(record, persist = true) {
+  if (!vrm || !record || !/^[a-f0-9]{64}$/.test(record.id) || typeof record.base64 !== 'string')
+    throw new Error('Avatar oder Kleidungsdatei fehlt.');
+  if (activeGarments.has(record.id)) return;
+  const avatar = vrm;
+  const bytes = Uint8Array.from(atob(record.base64), char => char.charCodeAt(0)).buffer;
+  const { attachGarment } = await import('./garment_rig.js');
+  const garment = await attachGarment(bytes, avatar, rawGarmentBone);
+  if (vrm !== avatar) { garment.dispose(); throw new Error('Avatar wurde während des Imports gewechselt.'); }
+  activeGarments.set(record.id, garment);
+  if (persist) {
+    wornGarmentRecords = [...wornGarmentRecords.filter(item => item.id !== record.id),
+      { id:record.id, name:String(record.name || record.id).slice(0, 80) }];
+    localStorage.setItem('inflictionWornGarments', JSON.stringify(wornGarmentRecords));
+  }
+}
+async function restoreWornGarments() {
+  if (!window.parent?.infliction?.getGarment) return;
+  for (const record of wornGarmentRecords) {
+    try {
+      const file = await window.parent.infliction.getGarment(record.id);
+      await wearGarment({ ...file, name:record.name }, false);
+    } catch (error) {
+      postToHost({ event:'garmentRestoreError', message:String(error?.message || error).slice(0, 300) });
+    }
+  }
+}
+function removeGarment(id) {
+  const record = wornGarmentRecords.find(item => item.id === id || item.name === id);
+  if (!record) return false;
+  activeGarments.get(record.id)?.dispose();
+  activeGarments.delete(record.id);
+  wornGarmentRecords = wornGarmentRecords.filter(item => item.id !== record.id);
+  localStorage.setItem('inflictionWornGarments', JSON.stringify(wornGarmentRecords));
+  return true;
+}
 let currentAvatarInput = readStoredJson('inflictionAraCharacter', { random: 17, name: 'Infliction Companion' });
 
 // Idle physics
@@ -514,10 +558,12 @@ function loadVrm(url, requestId = null, generatedModel = null) {
 
   loader.load(
     url,
-    (gltf) => {
+    async (gltf) => {
       const loaded = gltf.userData.vrm;
       if (vrm) {
         activeMotion = null;
+        activeGarments.forEach(garment => garment.dispose());
+        activeGarments.clear();
         scene.remove(vrm.scene);
         VRMUtils.deepDispose(vrm.scene);
         vrm = null;
@@ -567,6 +613,9 @@ function loadVrm(url, requestId = null, generatedModel = null) {
       camera.position.set(cx, box.min.y + height * 0.55, height * 1.85);
       controls.update();
       placeDesktopCamera();
+      const restoredAvatar = vrm;
+      await restoreWornGarments();
+      if (vrm !== restoredAvatar) return;
 
       setLoadingVisible(false, 100);
 
@@ -927,7 +976,10 @@ function handleHostCommand(msg) {
       saveCharacterConfig();
       break;
     case 'clearVrm':
-      if (vrm) { scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); vrm = null; }
+      if (vrm) {
+        activeGarments.forEach(garment => garment.dispose()); activeGarments.clear();
+        scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); vrm = null;
+      }
       showPlaceholder(true);
       break;
     case 'setEmotion':
@@ -975,6 +1027,14 @@ function handleHostCommand(msg) {
       break;
     case 'setGarmentVisibility':
       postToHost({ event: 'garmentVisibilityChanged', ok: setGarmentVisibility(msg.targets, msg.visible) });
+      break;
+    case 'wearGarment':
+      void wearGarment(msg.record)
+        .then(() => postToHost({ event:'garmentWorn', requestId:msg.requestId, capabilities:getCapabilities() }))
+        .catch(error => postToHost({ event:'garmentError', requestId:msg.requestId, message:String(error?.message || error).slice(0, 400) }));
+      break;
+    case 'removeGarment':
+      postToHost({ event:'garmentRemoved', requestId:msg.requestId, ok:removeGarment(msg.id), capabilities:getCapabilities() });
       break;
     case 'learnMotion': {
       const name = String(msg.name || '').trim().slice(0, 80);
@@ -1129,7 +1189,7 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.

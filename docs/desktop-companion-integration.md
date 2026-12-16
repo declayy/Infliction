@@ -278,3 +278,20 @@ It uses projected landmark distances, so perspective, clothing and bent or
 occluded limbs can bias the suggested values. It cannot infer hidden anatomy,
 surface detail or clothing geometry. Two unit tests cover modifier bounds and
 rejection of occluded or sideways references.
+
+## Imported rigged clothing
+
+Ask the companion to wear a local, self-contained GLB with
+`avatar.wear` and `{"path":"C:/Avatars/Jacket.glb"}`. The file must contain
+skinned garment meshes and a humanoid skeleton with hips, neck or head, and
+both upper arms. The viewer aligns the source bind pose to the avatar and
+maps supported humanoid bones. Unmapped child bones follow their nearest
+mapped ancestor. Geometry and fit still depend on the source garment.
+
+Imported files are copied into the app's local wardrobe and worn items are
+restored when an avatar loads. Use `avatar.unwear` with the ID or name from
+`capabilities.wornGarments` to remove an item. A source containing a complete
+character will also import its skinned body meshes, so export garments alone.
+External textures and buffers are unsupported. Browser tests verified motion
+and removal on VRM and motion on a generated Ara avatar. Electron import and
+restart restoration remain to be tested end to end.

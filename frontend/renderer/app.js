@@ -6044,6 +6044,7 @@ let companionCapabilities = { loaded: false, morphs: [], materials: [], expressi
 const pendingAvatarGenerations = new Map();
 const pendingAvatarLoads = new Map();
 const pendingMotionSaves = new Map();
+const pendingGarmentCommands = new Map();
 let companionCapabilitiesPublished = Promise.resolve();
 let desktopMouseInteractive = null;
 let desktopAvatarHit = false;
@@ -6061,6 +6062,20 @@ function sendCompanionCommand(command) {
   if (!frame?.contentWindow) return false;
   frame.contentWindow.postMessage({ channel: "infliction-companion-command", ...command }, location.origin);
   return true;
+}
+function garmentCommand(command, payload, requestId) {
+  return new Promise(resolve => {
+    const timer = window.setTimeout(() => {
+      pendingGarmentCommands.delete(requestId);
+      resolve({ ok:false, error:"Zeitlimit beim Kleidungsimport." });
+    }, 60000);
+    pendingGarmentCommands.set(requestId, value => { window.clearTimeout(timer); resolve(value); });
+    if (!sendCompanionCommand({ cmd:command, ...payload, requestId })) {
+      window.clearTimeout(timer);
+      pendingGarmentCommands.delete(requestId);
+      resolve({ ok:false, error:"Avatar-Viewer ist nicht erreichbar." });
+    }
+  });
 }
 
 async function openCompanionAvatar() {
@@ -6116,6 +6131,22 @@ function handleCompanionViewerMessage(event) {
       method:"POST", body:JSON.stringify({ ...companionCapabilities, viewerReady:true })
     }).catch(() => {});
   }
+  if (["garmentWorn", "garmentRemoved", "garmentError"].includes(message.event)) {
+    const pending = pendingGarmentCommands.get(message.requestId);
+    pendingGarmentCommands.delete(message.requestId);
+    if (message.capabilities) {
+      companionCapabilities = message.capabilities;
+      companionCapabilitiesPublished = api("/api/companion/renderer/capabilities", {
+        method:"POST", body:JSON.stringify({ ...companionCapabilities, viewerReady:true })
+      }).catch(() => {});
+    }
+    if (message.event === "garmentError") setStatus("Kleidungsimport fehlgeschlagen: " + message.message);
+    if (pending) void companionCapabilitiesPublished.finally(() => pending({
+      ok:message.event === "garmentWorn" || (message.event === "garmentRemoved" && message.ok),
+      error:message.message || "Kleidungsstück wurde nicht gefunden."
+    }));
+  }
+  if (message.event === "garmentRestoreError") setStatus("Kleidung konnte nicht wiederhergestellt werden: " + message.message);
   if (message.event === "vrmLoaded") {
     companionCapabilities = message.capabilities || companionCapabilities;
     const status = $("#companionStatus");
@@ -6387,6 +6418,7 @@ async function pollCompanionCommands() {
       const task = await api("/api/companion/renderer/next", { timeoutMs: 20000, cache: "no-store" });
       if (!task?.id) continue;
       let result;
+      let failureReason = "";
       let afterAck = null;
       const args = task.arguments || {};
       if (task.command === "avatar.set") {
@@ -6430,6 +6462,25 @@ async function pollCompanionCommands() {
         const targets = Array.isArray(args.targets) ? args.targets.map((name) => available.get(String(name).toLowerCase())) : [];
         result = companionCapabilities.loaded && targets.length > 0 && targets.every(Boolean) && typeof args.visible === "boolean";
         if (result) sendCompanionCommand({ cmd: "setGarmentVisibility", targets, visible: args.visible });
+      } else if (task.command === "avatar.wear") {
+        try {
+          const record = companionCapabilities.loaded && await window.infliction?.importGarment?.(args.path);
+          if (!record) { result = false; failureReason = "Kein Avatar geladen oder Import nicht verfügbar."; }
+          else {
+            const response = await garmentCommand("wearGarment", { record }, task.id);
+            result = response.ok;
+            failureReason = response.error || "";
+          }
+        } catch (error) {
+          failureReason = error?.message || String(error);
+          setStatus("Kleidungsimport fehlgeschlagen: " + failureReason);
+          result = false;
+        }
+      } else if (task.command === "avatar.unwear") {
+        const id = String(args.id || args.name || "");
+        const response = id ? await garmentCommand("removeGarment", { id }, task.id) : { ok:false, error:"Kleidungs-ID fehlt." };
+        result = response.ok;
+        failureReason = response.error || "";
       } else if (task.command === "avatar.learn_motion") {
         const motion = validateCompanionMotion(args);
         result = !!motion && await new Promise((resolve) => {
@@ -6467,7 +6518,7 @@ async function pollCompanionCommands() {
       } else {
         result = false;
       }
-      await api("/api/companion/renderer/ack", { method: "POST", body: JSON.stringify({ id: task.id, result: { ok: !!result, error: result ? undefined : "Diese Aktion wird vom eingebetteten Viewer noch nicht unterstützt oder der Viewer ist nicht bereit." } }) });
+      await api("/api/companion/renderer/ack", { method: "POST", body: JSON.stringify({ id: task.id, result: { ok: !!result, error: result ? undefined : failureReason || "Diese Aktion wird vom eingebetteten Viewer noch nicht unterstützt oder der Viewer ist nicht bereit." } }) });
       if (afterAck) afterAck();
     } catch (error) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
