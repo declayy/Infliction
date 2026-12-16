@@ -53,7 +53,8 @@
       "renderer/**/*",
       "gc_runtime.cjs",
       "reminder_delivery.cjs",
-      "screen_displays.cjs"
+      "screen_displays.cjs",
+      "companion_displays.cjs"
     ],
     "extraResources": [
       {

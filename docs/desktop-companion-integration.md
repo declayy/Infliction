@@ -589,3 +589,13 @@ The estimate requires visible hips and knees and a roughly frontal pose.
 Patterned fabric, occlusion, backgrounds and perspective can affect the
 result. It does not reconstruct hidden surfaces or sewing patterns. Fabric detail is limited to the sampled swatch.
 Use a plain front view for best results.
+
+
+### Desktop monitor selection
+
+Ask the Companion to move to a numbered monitor. The agent can use
+`avatar.desktop_layout` with `display` set to an index from
+`capabilities.desktopDisplays`. Numbering follows the screen layout from
+left to right, then top to bottom. The selected display is stored in the
+Infliction user-data directory and used when opening desktop mode. If it
+is disconnected, the overlay falls back to the primary display.

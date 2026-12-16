@@ -6313,6 +6313,7 @@ async function refreshCompanionStatus() {
 
 let companionBlobUrl = null;
 let companionModelLoadRequested = false;
+let companionDisplayList = [];
 let companionCapabilities = { loaded: false, morphs: [], materials: [], expressions: [], outfits: [], motions: [] };
 const pendingAvatarGenerations = new Map();
 const pendingAvatarExports = new Map();
@@ -6378,6 +6379,14 @@ function loadCompanionModel(model, requestId = null) {
     character:model.character || null, legacyGenerated:!!model.legacyGenerated, modelId:model.id });
 }
 
+async function publishCompanionDisplays(displays) {
+  if(!Array.isArray(displays))return;
+  companionDisplayList=displays;
+  companionCapabilities.desktopDisplays=displays;
+  await api("/api/companion/renderer/capabilities",{method:"POST",
+    body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
+}
+window.infliction?.onCompanionDisplaysChanged?.(displays=>void publishCompanionDisplays(displays));
 async function loadSavedCompanionModel() {
   if (companionModelLoadRequested) return;
   companionModelLoadRequested = true;
@@ -6400,7 +6409,7 @@ function handleCompanionViewerMessage(event) {
     resolve?.(!!message.ok);
   }
   if ((message.event === "outfitChanged" || message.event === "garmentVisibilityChanged") && message.capabilities) {
-    companionCapabilities=message.capabilities;
+    companionCapabilities={...message.capabilities,desktopDisplays:companionDisplayList};
     void api("/api/companion/renderer/capabilities",{method:"POST",
       body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
   }
@@ -6408,7 +6417,7 @@ function handleCompanionViewerMessage(event) {
     const resolve=pendingSculpts.get(message.requestId);
     pendingSculpts.delete(message.requestId);
     if(message.capabilities) {
-      companionCapabilities=message.capabilities;
+      companionCapabilities={...message.capabilities,desktopDisplays:companionDisplayList};
       void api("/api/companion/renderer/capabilities",{method:"POST",
         body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
     }
@@ -6424,7 +6433,7 @@ function handleCompanionViewerMessage(event) {
     const resolve = pendingSculpts.get(message.requestId);
     pendingSculpts.delete(message.requestId);
     if (message.capabilities) {
-      companionCapabilities = message.capabilities;
+      companionCapabilities = {...message.capabilities,desktopDisplays:companionDisplayList};
       companionCapabilitiesPublished = api("/api/companion/renderer/capabilities", {
         method:"POST", body:JSON.stringify({...companionCapabilities, viewerReady:true})
       }).catch(() => {});
@@ -6444,7 +6453,7 @@ function handleCompanionViewerMessage(event) {
   if (message.event === "sceneImageError") setStatus("Szenenbild konnte nicht geladen werden: " + message.message);
   if (message.event === "sculptError") setStatus("Avatar-Form konnte nicht vollständig geladen werden: " + message.message);
   if (message.event === "ready") {
-    companionCapabilities = message.capabilities || companionCapabilities;
+    if(message.capabilities) companionCapabilities = {...message.capabilities,desktopDisplays:companionDisplayList};
     if (document.body.classList.contains("avatar-overlay")) {
       sendCompanionCommand({ cmd:"setDesktopLayout", enabled:true });
       setDesktopMouseInteractive(false);
@@ -6453,6 +6462,7 @@ function handleCompanionViewerMessage(event) {
     void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ viewerReady: true, loaded: false }) }).catch(() => {});
     void pollCompanionCommands();
     void loadSavedCompanionModel();
+    void window.infliction?.getCompanionDisplays?.().then(publishCompanionDisplays).catch(()=>{});
   }
   if (message.event === "desktopHit") {
     desktopAvatarHit = !!message.hit;
@@ -6468,7 +6478,7 @@ function handleCompanionViewerMessage(event) {
     const pending = pendingGarmentCommands.get(message.requestId);
     pendingGarmentCommands.delete(message.requestId);
     if (message.capabilities) {
-      companionCapabilities = message.capabilities;
+      companionCapabilities = {...message.capabilities,desktopDisplays:companionDisplayList};
       companionCapabilitiesPublished = api("/api/companion/renderer/capabilities", {
         method:"POST", body:JSON.stringify({ ...companionCapabilities, viewerReady:true })
       }).catch(() => {});
@@ -6481,7 +6491,7 @@ function handleCompanionViewerMessage(event) {
   }
   if (message.event === "garmentRestoreError") setStatus("Kleidung konnte nicht wiederhergestellt werden: " + message.message);
   if (message.event === "vrmLoaded") {
-    companionCapabilities = message.capabilities || companionCapabilities;
+    if(message.capabilities) companionCapabilities = {...message.capabilities,desktopDisplays:companionDisplayList};
     const status = $("#companionStatus");
     if (status) { status.textContent = "Avatar aktiv · Morphs " + (message.capabilities?.morphs?.length ?? 0) + " · Materialien " + (message.capabilities?.materials?.length ?? 0); status.classList.add("online"); }
     $("#companionAvatarLabel").textContent = "";
@@ -6979,8 +6989,17 @@ async function pollCompanionCommands() {
           if (typeof args[key] === "number" && Number.isFinite(args[key]) && args[key] >= min && args[key] <= max) layout[key] = args[key];
         }
         const provided = ["x", "y", "height"].filter(key => key in args);
-        result = provided.length > 0 && provided.every(key => key in layout) &&
-          sendCompanionCommand({ cmd:"setDesktopLayout", layout });
+        const hasDisplay=Object.prototype.hasOwnProperty.call(args,"display");
+        const validDisplay=!hasDisplay || Number.isInteger(args.display) && args.display>0;
+        const validLayout=provided.every(key=>key in layout);
+        result=validDisplay && validLayout && (hasDisplay || provided.length>0);
+        if(result && hasDisplay) {
+          const selected=await window.infliction?.selectCompanionDisplay?.(args.display);
+          result=!!selected?.ok;
+          if(result)await publishCompanionDisplays(selected.displays);
+          else failureReason=selected?.error||"Monitor nicht verfügbar.";
+        }
+        if(result && provided.length)result=sendCompanionCommand({cmd:"setDesktopLayout",layout});
       } else if (task.command === "avatar.desktop_mode") {
         result = true;
         afterAck = () => {

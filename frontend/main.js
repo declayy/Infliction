@@ -11,6 +11,7 @@ const http = require("http");
 const crypto = require("crypto");
 const { bundledGcRuntime } = require("./gc_runtime.cjs");
 const { deliverReminders } = require("./reminder_delivery.cjs");
+const {describeDisplays,resolveOverlayDisplay,displayAtIndex}=require("./companion_displays.cjs");
 const { stopBackendBeforeQuit } = require("./backend_shutdown.cjs");
 
 let BACKEND_PORT = process.env.INFLICTION_PORT || "8377";
@@ -28,6 +29,25 @@ const WORKSPACE =
 
 let mainWindow = null;
 let companionOverlay = null;
+let companionDisplayId;
+function loadCompanionDisplay() {
+  if(companionDisplayId!==undefined)return;
+  try {companionDisplayId=JSON.parse(fs.readFileSync(path.join(app.getPath("userData"),"companion-display.json"),"utf8")).id;}
+  catch (_) {companionDisplayId=null;}
+}
+function companionDisplays() {
+  loadCompanionDisplay();
+  return describeDisplays(screen.getAllDisplays(),screen.getPrimaryDisplay().id,companionDisplayId);
+}
+function notifyCompanionDisplays() {
+  const displays=companionDisplays();
+  for(const win of [mainWindow,companionOverlay]) if(win&&!win.isDestroyed())
+    win.webContents.send("companion:displaysChanged",displays);
+}
+function selectedCompanionDisplay() {
+  loadCompanionDisplay();
+  return resolveOverlayDisplay(screen.getAllDisplays(),screen.getPrimaryDisplay().id,companionDisplayId);
+}
 let avatarModelPath = null;
 let avatarCharacter = null;
 let avatarLegacyGenerated = false;
@@ -409,7 +429,8 @@ function openCompanionOverlay() {
     return;
   }
   if (!BACKEND_URL || !mainWindow || mainWindow.isDestroyed()) return;
-  const display = screen.getPrimaryDisplay();
+  const display = selectedCompanionDisplay();
+  if(!display)return;
   const bounds = display.workArea;
   companionOverlay = new BrowserWindow({
     x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
@@ -426,7 +447,8 @@ function openCompanionOverlay() {
   });
   const updateOverlayBounds = () => {
     if (companionOverlay && !companionOverlay.isDestroyed()) {
-      companionOverlay.setBounds(screen.getPrimaryDisplay().workArea);
+      const display=selectedCompanionDisplay();
+      if(display)companionOverlay.setBounds(display.workArea);
     }
   };
   screen.on("display-metrics-changed", updateOverlayBounds);
@@ -440,6 +462,27 @@ function openCompanionOverlay() {
   companionOverlay.webContents.setWindowOpenHandler(({ url }) => { openExternalSafe(url); return { action: "deny" }; });
   companionOverlay.loadURL(`${BACKEND_URL}/?avatar-overlay=1`);
 }
+
+app.whenReady().then(()=>{
+  for(const event of ["display-added","display-removed","display-metrics-changed"])
+    screen.on(event,notifyCompanionDisplays);
+});
+ipcMain.handle("companion:displays",event=>{
+  if(!isTrustedAppSender(event.sender))return [];
+  return companionDisplays();
+});
+ipcMain.handle("companion:selectDisplay",async(event,index)=>{
+  if(!isTrustedAppSender(event.sender))return {ok:false};
+  const display=displayAtIndex(screen.getAllDisplays(),index);
+  if(!display)return {ok:false};
+  try {
+    await fs.promises.writeFile(path.join(app.getPath("userData"),"companion-display.json"),JSON.stringify({id:String(display.id)}),"utf8");
+  } catch(error) {return {ok:false,error:error.message};}
+  companionDisplayId=String(display.id);
+  if(companionOverlay&&!companionOverlay.isDestroyed())companionOverlay.setBounds(display.workArea);
+  notifyCompanionDisplays();
+  return {ok:true,displays:companionDisplays()};
+});
 
 ipcMain.handle("companion:mouseInteractive", (event, interactive) => {
   if (!companionOverlay || companionOverlay.isDestroyed() ||
