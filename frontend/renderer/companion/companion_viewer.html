@@ -365,7 +365,7 @@ let blinkT      = 0;
 let isTalking   = false;
 let talkPhase   = 0;
 let activeMotion = null;
-const learnedMotions = readStoredJson('inflictionCompanionMotions', {});
+const learnedMotions = Object.assign(Object.create(null), readStoredJson('inflictionCompanionMotions', {}));
 
 // Emotion interpolation
 const emotionTargets  = {};
