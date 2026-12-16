@@ -6451,6 +6451,11 @@ async function pollCompanionCommands() {
           }
         });
         result = result?.event === "avatarGenerated";
+      } else if (task.command === "avatar.gaze") {
+        const target = String(args.target || "");
+        const valid = ["camera", "cursor", "left", "right", "up", "down", "away"].includes(target) &&
+          (args.duration == null || (Number.isFinite(args.duration) && args.duration >= 0.1 && args.duration <= 300));
+        result = companionCapabilities.loaded && valid && sendCompanionCommand({ cmd:"setGaze", target, duration:args.duration });
       } else if (task.command === "avatar.emotion") {
         const supported = new Set(["idle", "happy", "sad", "thinking", "surprised", "talking"]);
         result = companionCapabilities.loaded && supported.has(String(args.emotion || "")) && sendCompanionCommand({ cmd: "setEmotion", emotion: args.emotion });

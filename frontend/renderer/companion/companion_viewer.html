@@ -61,6 +61,7 @@ import { OrbitControls } from './js/OrbitControls.js';
 import { BVHLoader } from './js/BVHLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createCharacter } from 'ara3d';
+import { GazeController } from './gaze.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -138,6 +139,13 @@ document.body.appendChild(renderer.domElement);
 // Scene
 // ═══════════════════════════════════════════════════
 const scene = new THREE.Scene();
+const gaze = new GazeController();
+const gazeTarget = new THREE.Object3D();
+scene.add(gazeTarget);
+let gazeOffset = { x:0, y:0 };
+window.addEventListener('pointermove', event => {
+  gaze.point(event.clientX / window.innerWidth * 2 - 1, 1 - event.clientY / window.innerHeight * 2);
+});
 
 // ═══════════════════════════════════════════════════
 // Camera
@@ -655,6 +663,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       if (!loaded && gltf.animations?.length) avatarMixer = new THREE.AnimationMixer(avatarScene);
       scene.add(avatarScene);
       vrm = loaded || { scene: avatarScene, expressionManager: null, humanoid: null, update: () => {} };
+      if (vrm.lookAt) { vrm.lookAt.target = gazeTarget; vrm.lookAt.autoUpdate = true; }
       if (avatarMixer) gltf.animations.forEach(clip => avatarMixer.clipAction(clip).play());
       supportedOutfits = discoverOutfits();
       if (selectedOutfit && supportedOutfits.includes(selectedOutfit)) applyOutfit(selectedOutfit);
@@ -788,7 +797,10 @@ function animateIdle(dt) {
     const chest = genericBones.get('chest') || genericBones.get('spine');
     const head = genericBones.get('head');
     if (chest) chest.rotation.x = Math.sin(breathPhase) * 0.008;
-    if (head) head.rotation.y = Math.sin(breathPhase * 0.35) * 0.025;
+    if (head) {
+      head.rotation.y = Math.sin(breathPhase * 0.35) * 0.025 + gazeOffset.x * 0.20;
+      head.rotation.x = -gazeOffset.y * 0.15;
+    }
     return;
   }
 
@@ -810,17 +822,17 @@ function animateIdle(dt) {
   if (spine) { spine.rotation.z = swayZ * 0.12; }
 
   const neck = vrm.humanoid.getNormalizedBoneNode('neck');
-  if (neck) { neck.rotation.y = swayY * 0.4; }
+  if (neck) { neck.rotation.y = swayY * 0.4 + gazeOffset.x * 0.08; }
 
   const head = vrm.humanoid.getNormalizedBoneNode('head');
   if (head) {
-    head.rotation.y = swayY;
+    head.rotation.y = swayY + gazeOffset.x * 0.20;
     head.rotation.z = swayZ * 0.08;
     if (isTalking || externalSpeechLevel !== null) {
       talkPhase += dt * 5;
-      head.rotation.x = Math.sin(talkPhase) * 0.025;
+      head.rotation.x = Math.sin(talkPhase) * 0.025 - gazeOffset.y * 0.15;
     } else {
-      head.rotation.x = Math.sin(breathPhase * 0.5) * 0.008;
+      head.rotation.x = Math.sin(breathPhase * 0.5) * 0.008 - gazeOffset.y * 0.15;
     }
   }
 
@@ -1013,10 +1025,25 @@ function setGenericMorph(name, value) {
 // ═══════════════════════════════════════════════════
 const clock = new THREE.Clock();
 
+function updateGaze(dt) {
+  if (!vrm) return;
+  const head = vrm.humanoid?.getNormalizedBoneNode('head') || genericBones.get('head');
+  if (!head) { gazeOffset = gaze.update(dt); return; }
+  const world = head.getWorldPosition(new THREE.Vector3());
+  const projected = world.clone().project(camera);
+  gazeOffset = gaze.update(dt, projected.x, projected.y);
+  const cameraPosition = camera.getWorldPosition(new THREE.Vector3());
+  const rotation = camera.getWorldQuaternion(new THREE.Quaternion());
+  const distance = Math.max(0.5, cameraPosition.distanceTo(world));
+  gazeTarget.position.copy(cameraPosition)
+    .add(new THREE.Vector3(gazeOffset.x * distance * 0.35, gazeOffset.y * distance * 0.28, 0).applyQuaternion(rotation));
+}
+
 (function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.05); // cap at 50ms to prevent jumps
 
+  updateGaze(dt);
   animateIdle(dt);
   applyMotion(performance.now());
   animateBlink(dt);
@@ -1068,6 +1095,9 @@ function handleHostCommand(msg) {
       break;
     case 'setEmotion':
       applyEmotion(msg.emotion);
+      break;
+    case 'setGaze':
+      postToHost({ event:'gazeChanged', ok:gaze.set(msg.target, msg.duration), target:gaze.target });
       break;
     case 'setSpeechLevel':
       externalSpeechLevel = msg.level === null ? null : Math.max(0, Math.min(1, Number(msg.level) || 0));
