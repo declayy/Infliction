@@ -788,7 +788,7 @@ test("activity navigation groups every panel and pins Settings separately", asyn
   t.after(() => window.close());
   const expected = {
     workspace: ["explorer", "search", "git", "inspect"],
-    agent: ["agents", "memory", "plan", "knowledge", "browser"],
+    agent: ["companion", "agents", "memory", "plan", "knowledge", "browser"],
     review: ["selfreview", "checkpoints", "debug"],
     tools: ["tools", "mcp", "lab", "platform"],
   };
@@ -802,7 +802,7 @@ test("activity navigation groups every panel and pins Settings separately", asyn
   assert.equal(window.document.querySelector('[data-panel-group="tools"]').hidden, false);
   assert.equal(window.document.querySelector('[data-panel-group="workspace"]').hidden, true);
   assert.equal(JSON.parse(window.localStorage.getItem("infliction.settings")).activityGroup, "tools");
-  assert.equal(window.document.querySelectorAll('#activity .act:not([data-panel="settings"])').length, 16);
+  assert.equal(window.document.querySelectorAll('#activity .act:not([data-panel="settings"])').length, 17);
 });
 
 test("v2 activity rail stays viewport-bound so Settings remains reachable", () => {
@@ -1451,7 +1451,7 @@ test("llama.cpp settings default to the installed local runtime and persist", as
   t.after(() => window.close());
   assert.equal(
     window.document.querySelector("#llamaServerPath").value,
-    "E:\\Models\\llama.cpp\\b12801\\llama-server.exe",
+    "F:\\AIModels\\llama.cpp\\b13357\\llama-server.exe",
   );
   window.document.querySelector("#llamaContext").value = "4096";
   window.document.querySelector("#llamaGpuLayers").value = "auto";

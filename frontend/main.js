@@ -340,10 +340,9 @@ function openCompanionOverlay() {
   const display = screen.getPrimaryDisplay();
   const bounds = display.workArea;
   companionOverlay = new BrowserWindow({
-    x: Math.max(bounds.x, bounds.x + bounds.width - 390), y: bounds.y + 48,
-    width: 390, height: Math.min(720, bounds.height - 48), minWidth: 280, minHeight: 420,
+    x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
     show: false, frame: false, transparent: true, backgroundColor: "#00000000",
-    alwaysOnTop: true, skipTaskbar: true, resizable: true,
+    alwaysOnTop: true, skipTaskbar: true, resizable: false,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, spellcheck: false, autoplayPolicy: "no-user-gesture-required" },
   });
   companionOverlay.setAlwaysOnTop(true, "screen-saver");
@@ -353,9 +352,30 @@ function openCompanionOverlay() {
     companionOverlay = null;
     if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.webContents.send("companion:resumeCommands"); mainWindow.show(); }
   });
+  const updateOverlayBounds = () => {
+    if (companionOverlay && !companionOverlay.isDestroyed()) {
+      companionOverlay.setBounds(screen.getPrimaryDisplay().workArea);
+    }
+  };
+  screen.on("display-metrics-changed", updateOverlayBounds);
+  screen.on("display-added", updateOverlayBounds);
+  screen.on("display-removed", updateOverlayBounds);
+  companionOverlay.once("closed", () => {
+    screen.removeListener("display-metrics-changed", updateOverlayBounds);
+    screen.removeListener("display-added", updateOverlayBounds);
+    screen.removeListener("display-removed", updateOverlayBounds);
+  });
   companionOverlay.webContents.setWindowOpenHandler(({ url }) => { openExternalSafe(url); return { action: "deny" }; });
   companionOverlay.loadURL(`${BACKEND_URL}/?avatar-overlay=1`);
 }
+
+ipcMain.handle("companion:mouseInteractive", (event, interactive) => {
+  if (!companionOverlay || companionOverlay.isDestroyed() ||
+      event.sender !== companionOverlay.webContents || !isTrustedAppSender(event.sender)) return false;
+  if (interactive) companionOverlay.setIgnoreMouseEvents(false);
+  else companionOverlay.setIgnoreMouseEvents(true, { forward: true });
+  return true;
+});
 
 function probeGustavosCompanion() {
   return new Promise((resolve) => {

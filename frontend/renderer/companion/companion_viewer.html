@@ -176,6 +176,104 @@ controls.maxDistance = 12;
 controls.maxPolarAngle = Math.PI * 0.85;
 controls.update();
 
+let desktopMode = false;
+let desktopBounds = null;
+let desktopLayout = { x:0.82, y:0.57, height:0.7, ...readStoredJson('inflictionDesktopLayout', {}) };
+const desktopRay = new THREE.Raycaster();
+const desktopPointer = new THREE.Vector2();
+let desktopHit = false;
+let desktopScreenBounds = null;
+let desktopDrag = null;
+let lastDesktopRay = 0;
+let desktopRayTimer = null;
+const limit = (value, min, max) => Math.max(min, Math.min(max, value));
+
+function placeDesktopCamera() {
+  if (!desktopMode || !desktopBounds) return;
+  const { center, height, width } = desktopBounds;
+  const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const fraction = Math.min(desktopLayout.height, 0.9 * camera.aspect * height / Math.max(width, 0.01));
+  const viewHeight = height / fraction;
+  const viewWidth = viewHeight * camera.aspect;
+  const halfX = width / viewWidth / 2, halfY = fraction / 2;
+  desktopLayout.x = limit(desktopLayout.x, halfX, 1 - halfX);
+  desktopLayout.y = limit(desktopLayout.y, Math.min(1, halfY + 0.06), 1 - halfY);
+  const x = center.x - (desktopLayout.x - 0.5) * viewWidth;
+  const y = center.y - (0.5 - desktopLayout.y) * viewHeight;
+  const distance = viewHeight / (2 * tangent);
+  desktopScreenBounds = {
+    x:desktopLayout.x, y:desktopLayout.y,
+    halfWidth:width / viewWidth / 2 + 0.035, halfHeight:fraction / 2 + 0.035
+  };
+  controls.target.set(x, y, center.z);
+  camera.position.set(x, y, center.z + distance);
+  controls.update();
+}
+
+function setDesktopHit(hit) {
+  if (desktopHit === hit) return;
+  desktopHit = hit;
+  postToHost({ event:'desktopHit', hit });
+}
+function hitDesktopAvatar(event) {
+  if (!vrm) return false;
+  if (desktopScreenBounds) {
+    const b = desktopScreenBounds;
+    if (Math.abs(event.clientX / window.innerWidth - b.x) > b.halfWidth ||
+        Math.abs(event.clientY / window.innerHeight - b.y) > b.halfHeight) return false;
+  }
+  desktopPointer.set(event.clientX / window.innerWidth * 2 - 1, 1 - event.clientY / window.innerHeight * 2);
+  desktopRay.setFromCamera(desktopPointer, camera);
+  return desktopRay.intersectObject(vrm.scene, true).some(hit => {
+    let node = hit.object;
+    while (node) { if (!node.visible) return false; node = node.parent; }
+    return true;
+  });
+}
+renderer.domElement.addEventListener('pointermove', event => {
+  if (!desktopMode) return;
+  if (desktopDrag) {
+    desktopLayout.x = desktopDrag.x + (event.clientX - desktopDrag.clientX) / window.innerWidth;
+    desktopLayout.y = desktopDrag.y + (event.clientY - desktopDrag.clientY) / window.innerHeight;
+    placeDesktopCamera();
+    return;
+  }
+  const now = performance.now();
+  clearTimeout(desktopRayTimer);
+  if (now - lastDesktopRay < 35) {
+    const pointer = { clientX:event.clientX, clientY:event.clientY };
+    desktopRayTimer = setTimeout(() => {
+      lastDesktopRay = performance.now();
+      if (!desktopDrag) setDesktopHit(hitDesktopAvatar(pointer));
+    }, 35);
+    return;
+  }
+  lastDesktopRay = now;
+  setDesktopHit(hitDesktopAvatar(event));
+});
+renderer.domElement.addEventListener('pointerdown', event => {
+  if (!desktopMode || event.button !== 0 || !hitDesktopAvatar(event)) return;
+  desktopDrag = { x:desktopLayout.x, y:desktopLayout.y, clientX:event.clientX, clientY:event.clientY };
+  renderer.domElement.setPointerCapture(event.pointerId);
+  setDesktopHit(true);
+});
+function finishDesktopDrag() {
+  if (!desktopDrag) return;
+  desktopDrag = null;
+  try { localStorage.setItem('inflictionDesktopLayout', JSON.stringify(desktopLayout)); } catch (_) {}
+  postToHost({ event:'desktopLayoutChanged', layout:desktopLayout });
+}
+renderer.domElement.addEventListener('pointerup', event => {
+  if (!desktopMode) return;
+  finishDesktopDrag();
+  setDesktopHit(hitDesktopAvatar(event));
+});
+renderer.domElement.addEventListener('pointercancel', () => { finishDesktopDrag(); setDesktopHit(false); });
+renderer.domElement.addEventListener('pointerleave', () => {
+  clearTimeout(desktopRayTimer);
+  if (!desktopDrag && desktopMode) setDesktopHit(false);
+});
+
 // ═══════════════════════════════════════════════════
 // Character config (morphs + material colors)
 // ═══════════════════════════════════════════════════
@@ -462,9 +560,13 @@ function loadVrm(url, requestId = null, generatedModel = null) {
       const height = box.max.y - box.min.y;
       const cx     = (box.max.x + box.min.x) / 2;
       const cy     = box.min.y + height * 0.5;
+      desktopBounds = Number.isFinite(height) && height > 0 ? {
+        center:box.getCenter(new THREE.Vector3()), height, width:box.max.x - box.min.x
+      } : null;
       controls.target.set(cx, box.min.y + height * 0.55, 0);
       camera.position.set(cx, box.min.y + height * 0.55, height * 1.85);
       controls.update();
+      placeDesktopCamera();
 
       setLoadingVisible(false, 100);
 
@@ -799,6 +901,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  placeDesktopCamera();
 });
 
 // ═══════════════════════════════════════════════════
@@ -833,6 +936,23 @@ function handleHostCommand(msg) {
     case 'setSpeechLevel':
       externalSpeechLevel = msg.level === null ? null : Math.max(0, Math.min(1, Number(msg.level) || 0));
       break;
+    case 'setDesktopLayout': {
+      if (typeof msg.enabled === 'boolean') {
+        desktopMode = msg.enabled;
+        controls.enabled = !desktopMode;
+        if (!desktopMode) { finishDesktopDrag(); setDesktopHit(false); }
+      }
+      const layout = msg.layout || {};
+      if (Number.isFinite(layout.x)) desktopLayout.x = limit(layout.x, 0, 1);
+      if (Number.isFinite(layout.y)) desktopLayout.y = limit(layout.y, 0, 1);
+      if (Number.isFinite(layout.height)) desktopLayout.height = limit(layout.height, 0.2, 0.9);
+      placeDesktopCamera();
+      if (msg.layout) {
+        try { localStorage.setItem('inflictionDesktopLayout', JSON.stringify(desktopLayout)); } catch (_) {}
+        postToHost({ event:'desktopLayoutChanged', layout:desktopLayout });
+      }
+      break;
+    }
     case 'setMorphs': {
       const morphs = msg.morphs && typeof msg.morphs === 'object' ? msg.morphs : {};
       for (const [name, rawValue] of Object.entries(morphs)) {
@@ -1009,7 +1129,7 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.

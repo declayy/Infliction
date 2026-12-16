@@ -244,6 +244,20 @@ setting. Normal IDE chat stays silent. The embedded avatar's mouth follows the
 audio amplitude during playback. Code blocks are omitted and spoken replies
 are limited to 1600 characters. Windows supplies the available voices.
 
+## Desktop layout
+
+Overlay mode covers the primary display's work area with a transparent
+Electron window. A compact toolbar sits at the top. The avatar can be dragged
+by its visible surface. The viewer performs a raycast and requests mouse
+interaction over the avatar or toolbar. Outside these areas Electron is asked
+to forward mouse movement and ignore clicks. Layout is stored locally.
+
+The companion tool accepts `avatar.desktop_layout` with any of `x`, `y`
+and `height`. Coordinates are normalized to the screen and height ranges from
+0.2 to 0.9 of the screen height. The viewer keeps the model within the screen.
+The browser raycast was tested with a VRM. Native Windows click-through and
+dragging still require verification in the Electron window.
+
 ## Reference-based body proportions
 
 When a prompt explicitly asks to change an avatar's appearance and has one

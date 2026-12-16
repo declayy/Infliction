@@ -7364,7 +7364,7 @@ def companion_control_tool(*, action: str = "status", command: str = "", argumen
             return json.dumps({**active, "activeRuntime": effective, "infliction": {"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), "capabilities": bridge.capabilities}}, ensure_ascii=False)
         return json.dumps({"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities, "activeRuntime": "infliction-vrm" if bridge.capabilities.get("viewerReady") else None}, ensure_ascii=False)
     elif action == "command":
-        if command not in {"avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"}:
+        if command not in {"avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.desktop_layout", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"}:
             return "Unbekannter Companion-Befehl."
         args = arguments or {}
         local_caps = bridge.capabilities
@@ -7374,7 +7374,7 @@ def companion_control_tool(*, action: str = "status", command: str = "", argumen
         gc = gc_status()
         gc_commands = set(gc.get("capabilities", {}).get("commands", [])) if gc and gc.get("connected") else set()
         selected = bridge.selected_runtime()
-        local_commands = {"avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"}
+        local_commands = {"avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.desktop_layout", "avatar.emotion", "avatar.outfit"}
         local_motion = command == "avatar.play_motion" and str(args.get("name", "")) in local_caps.get("motions", [])
         targets = args.get("targets")
         garment_names = {str(name).casefold() for name in local_caps.get("garmentMeshes", [])}
@@ -7388,7 +7388,7 @@ def companion_control_tool(*, action: str = "status", command: str = "", argumen
             isinstance(frame, dict) and "root" in frame for frame in frames
         )
         prefer_local = local_ready and (
-            command == "avatar.generate" or local_glb or
+            command in {"avatar.generate", "avatar.desktop_layout"} or local_glb or
             (not gc_asset and selected == "infliction-vrm" and command in local_commands) or
             (local_loaded and (local_motion or local_garments or local_root_motion))
         )
@@ -7425,8 +7425,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["status", "schema", "command"]},
-                    "command": {"type": "string", "enum": ["avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]},
-                    "arguments": {"type": "object", "description": "action=schema: query (z.B. shoulder, hair, outfit, face oder modifier), offset, limit. avatar.generate: character ist ein Ara3D preset string, {kind:'ara-character',version:1,preset,params} oder ein partielles params-Objekt; status.generator.currentCharacter ist der aktuelle Stand. avatar.set: lokaler Pfad zu VRM/GLB/GC-Modell. avatar.customize: gemeldete Morph-Namen → Werte -1..1 und Materialien → #RRGGBB. avatar.visibility: targets sind exakte Einträge aus capabilities.garmentMeshes, visible ist boolesch. avatar.outfit: gemeldeter Outfitname. avatar.learn_motion: name, description und 2–10 zeitliche Frames mit Humanoid bones; jedes Frame benötigt duration und bones [{bone,x,y,z,blend?}] (Rotationen in Grad). Optional root {x,y,z} ist die kumulative Verschiebung ab Frame 1 in Avatarhöhen-Anteilen, Werte -1..1. avatar.play_motion: Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: Gesichtsausdruck."}
+                    "command": {"type": "string", "enum": ["avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.desktop_layout", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]},
+                    "arguments": {"type": "object", "description": "action=schema: query (z.B. shoulder, hair, outfit, face oder modifier), offset, limit. avatar.generate: character ist ein Ara3D preset string, {kind:'ara-character',version:1,preset,params} oder ein partielles params-Objekt; status.generator.currentCharacter ist der aktuelle Stand. avatar.set: lokaler Pfad zu VRM/GLB/GC-Modell. avatar.customize: gemeldete Morph-Namen → Werte -1..1 und Materialien → #RRGGBB. avatar.visibility: targets sind exakte Einträge aus capabilities.garmentMeshes, visible ist boolesch. avatar.outfit: gemeldeter Outfitname. avatar.learn_motion: name, description und 2–10 zeitliche Frames mit Humanoid bones; jedes Frame benötigt duration und bones [{bone,x,y,z,blend?}] (Rotationen in Grad). Optional root {x,y,z} ist die kumulative Verschiebung ab Frame 1 in Avatarhöhen-Anteilen, Werte -1..1. avatar.play_motion: Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.desktop_layout: x und y sind normierte Bildschirmkoordinaten des Avatar-Mittelpunkts (0..1), height ist der Anteil der Bildschirmhöhe (0.2..0.9). Mindestens einen Wert übergeben. avatar.emotion: Gesichtsausdruck."}
                 },
                 "required": ["action"]
             }

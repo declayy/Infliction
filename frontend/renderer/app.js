@@ -6045,6 +6045,17 @@ const pendingAvatarGenerations = new Map();
 const pendingAvatarLoads = new Map();
 const pendingMotionSaves = new Map();
 let companionCapabilitiesPublished = Promise.resolve();
+let desktopMouseInteractive = null;
+let desktopAvatarHit = false;
+let desktopToolbarHover = false;
+function updateDesktopMouseInteractive() {
+  setDesktopMouseInteractive(desktopAvatarHit || desktopToolbarHover);
+}
+function setDesktopMouseInteractive(interactive) {
+  if (!document.body.classList.contains("avatar-overlay") || desktopMouseInteractive === interactive) return;
+  desktopMouseInteractive = interactive;
+  void window.infliction?.setCompanionMouseInteractive?.(interactive);
+}
 function sendCompanionCommand(command) {
   const frame = $("#companionViewer");
   if (!frame?.contentWindow) return false;
@@ -6086,10 +6097,24 @@ function handleCompanionViewerMessage(event) {
   if (message?.channel !== "infliction-companion") return;
   if (message.event === "ready") {
     companionCapabilities = message.capabilities || companionCapabilities;
+    if (document.body.classList.contains("avatar-overlay")) {
+      sendCompanionCommand({ cmd:"setDesktopLayout", enabled:true });
+      setDesktopMouseInteractive(false);
+    }
     void refreshCompanionStatus();
     void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ viewerReady: true, loaded: false }) }).catch(() => {});
     void pollCompanionCommands();
     void loadSavedCompanionModel();
+  }
+  if (message.event === "desktopHit") {
+    desktopAvatarHit = !!message.hit;
+    updateDesktopMouseInteractive();
+  }
+  if (message.event === "desktopLayoutChanged" && message.layout) {
+    companionCapabilities.desktopLayout = message.layout;
+    companionCapabilitiesPublished = api("/api/companion/renderer/capabilities", {
+      method:"POST", body:JSON.stringify({ ...companionCapabilities, viewerReady:true })
+    }).catch(() => {});
   }
   if (message.event === "vrmLoaded") {
     companionCapabilities = message.capabilities || companionCapabilities;
@@ -6422,6 +6447,14 @@ async function pollCompanionCommands() {
       } else if (task.command === "avatar.outfit") {
         const supported = companionCapabilities.outfits || [];
         result = supported.includes(String(args.outfit || "").toLowerCase()) && sendCompanionCommand({ cmd: "setOutfit", outfit: args.outfit });
+      } else if (task.command === "avatar.desktop_layout") {
+        const layout = {};
+        for (const [key, min, max] of [["x", 0, 1], ["y", 0, 1], ["height", 0.2, 0.9]]) {
+          if (typeof args[key] === "number" && Number.isFinite(args[key]) && args[key] >= min && args[key] <= max) layout[key] = args[key];
+        }
+        const provided = ["x", "y", "height"].filter(key => key in args);
+        result = provided.length > 0 && provided.every(key => key in layout) &&
+          sendCompanionCommand({ cmd:"setDesktopLayout", layout });
       } else if (task.command === "avatar.desktop_mode") {
         result = true;
         afterAck = () => {
@@ -7039,6 +7072,15 @@ function bindUI() {
   $("#companionStudioPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) sendCompanionOverlayPrompt(); });
   $("#companionOverlayPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter") sendCompanionOverlayPrompt(); });
   $("#companionOverlayVoice")?.addEventListener("click", startCompanionVoiceInput);
+  const desktopHeading = $("#panel-companion .companion-heading");
+  desktopHeading?.addEventListener("mouseenter", () => {
+    desktopToolbarHover = true;
+    updateDesktopMouseInteractive();
+  });
+  desktopHeading?.addEventListener("mouseleave", () => {
+    desktopToolbarHover = false;
+    updateDesktopMouseInteractive();
+  });
   window.addEventListener("message", handleCompanionViewerMessage);
 
   // Activity navigation

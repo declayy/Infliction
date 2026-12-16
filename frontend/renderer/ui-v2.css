@@ -505,22 +505,26 @@ body:not(.art-motes) .design-motes { display: none; }
 .companion-overlay-controls button.recording { color: #ff7777; border-color: #ff5555; }
 .companion-studio-refs { margin-top: 5px; color: var(--ui-muted); font-size: 9px; overflow-wrap: anywhere; }
 body:not(.avatar-overlay) .companion-overlay-controls { display: none; }
+body:not(.avatar-overlay) .companion-heading { display: contents; }
 body:not(.avatar-overlay) #companionOverlayReturn { display: none; }
 body.avatar-overlay { min-width: 0; min-height: 0; overflow: hidden; background: transparent !important; }
+html:has(body.avatar-overlay) { background: transparent !important; }
+body.avatar-overlay::before, body.avatar-overlay::after { display: none !important; }
 body.avatar-overlay #shell, body.avatar-overlay #sidebar { display: contents !important; overflow: visible !important; }
 body.avatar-overlay > * { visibility: hidden !important; }
 body.avatar-overlay #panel-companion { display: flex !important; visibility: visible !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; padding: 0 !important; overflow: hidden !important; border: 0 !important; background: transparent !important; z-index: 99999 !important; }
 body.avatar-overlay #panel-companion * { visibility: visible !important; }
-body.avatar-overlay #panel-companion .panel-head { height: 34px; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--violet-hot) 45%, transparent); border-radius: 9px; background: color-mix(in srgb, #100c19 82%, transparent); -webkit-app-region: drag; }
-body.avatar-overlay #panel-companion .panel-head button { -webkit-app-region: no-drag; }
+body.avatar-overlay #panel-companion .companion-heading { display: flex; position: absolute; z-index: 3; top: 8px; left: 50%; transform: translateX(-50%); align-items: center; gap: 6px; padding: 4px; max-width: calc(100vw - 16px); border: 1px solid color-mix(in srgb, var(--violet-hot) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, #100c19 90%, transparent); }
+body.avatar-overlay #panel-companion .panel-head { height: 28px; min-height: 28px; padding: 0 4px; border: 0; background: transparent; }
+body.avatar-overlay #panel-companion .panel-head button { white-space: nowrap; }
 body.avatar-overlay #companionLaunchGC, body.avatar-overlay #companionOpenAvatar, body.avatar-overlay #companionDesktopMode, body.avatar-overlay #companionRefresh { display: none !important; }
 body.avatar-overlay #panel-companion .companion-card,
 body.avatar-overlay #panel-companion .companion-prompt-card,
 body.avatar-overlay #panel-companion .companion-studio { display: none !important; }
-body.avatar-overlay #panel-companion .companion-stage { position: absolute; inset: 70px 0 0; height: auto; min-height: 0; margin: 0; border: 0; background: transparent; }
+body.avatar-overlay #panel-companion .companion-stage { position: absolute; inset: 0; height: auto; min-height: 0; margin: 0; border: 0; background: transparent; }
 body.avatar-overlay #panel-companion .companion-stage iframe { background: transparent; }
 body.avatar-overlay #panel-companion .panel-head > span { font-size: 10px; }
-body.avatar-overlay #panel-companion .companion-overlay-controls { display: flex; position: absolute; z-index: 2; top: 38px; left: 7px; right: 7px; height: 30px; gap: 5px; padding: 3px; border: 1px solid color-mix(in srgb, var(--violet-hot) 40%, transparent); border-radius: 8px; background: color-mix(in srgb, #100c19 82%, transparent); }
+body.avatar-overlay #panel-companion .companion-overlay-controls { display: flex; position: static; height: 28px; width: min(440px, 55vw); gap: 5px; padding: 2px; }
 body.avatar-overlay #companionOverlayPrompt { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ui-text); font-size: 10px; }
 body.avatar-overlay #companionOverlaySend, body.avatar-overlay #companionOverlayVoice, body.avatar-overlay #companionOverlayImage, body.avatar-overlay #companionCaptureScreen { padding: 0 7px; border: 1px solid var(--ui-edge); border-radius: 6px; background: color-mix(in srgb, var(--violet-hot) 15%, transparent); color: var(--ui-text); font-size: 9px; }
 
