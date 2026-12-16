@@ -1307,8 +1307,8 @@ test("production chat starts the configured Qwen profile on demand", async (t) =
   window.document.querySelector("#btnSend").click();
   await waitFor(() => chatRequests.length === 1);
   const start = calls.find(call => call.path === "/api/llama-cpp/start");
-  assert.match(start.body.model_path, /Qwen4-35B/);
-  assert.match(start.body.mmproj_path, /mmproj-BF16/);
+  assert.match(start.body.model_path, /^C:\\AIModels\\Qwen4-35B/);
+  assert.match(start.body.mmproj_path, /^C:\\AIModels\\Qwen4-35B.*mmproj-BF16/);
   assert.match(chatRequests[0].model, /^llama\.cpp::Qwen4-35B/);
 });
 
@@ -1322,10 +1322,48 @@ test("production Gemma selection starts its own model and projector", async (t) 
   window.document.querySelector("#btnSend").click();
   await waitFor(() => chatRequests.length === 1);
   const start = calls.find(call => call.path === "/api/llama-cpp/start");
-  assert.match(start.body.model_path, /Gemma4-12B/);
-  assert.match(start.body.mmproj_path, /mmproj-Gemma4/);
+  assert.match(start.body.model_path, /^C:\\AIModels\\Gemma4-12B/);
+  assert.match(start.body.mmproj_path, /^C:\\AIModels\\Gemma4-12B.*mmproj-Gemma4/);
   assert.equal(start.body.spec_type, "none");
   assert.match(chatRequests[0].model, /^llama\.cpp::Gemma4-12B/);
+});
+
+test("migrates saved Qwen and Gemma HDD paths to SSD without changing projector settings", async (t) => {
+  const qwenSettings = {
+    model: "llama.cpp::Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002",
+    llamaCpp: {
+      profile: "qwen4",
+      serverPath: "F:\\AIModels\\llama.cpp\\b13357\\llama-server.exe",
+      modelPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\UD-Q3_K_XL\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf",
+      mmprojPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\mmproj-BF16.gguf",
+    },
+  };
+  const qwen = await makeRenderer(undefined, [], qwenSettings, false, "", false, [], {running:false}, undefined, true);
+  t.after(() => qwen.window.close());
+  qwen.window.document.querySelector("#input").value = "Qwen path migration";
+  qwen.window.document.querySelector("#btnSend").click();
+  await waitFor(() => qwen.chatRequests.length === 1);
+  const qwenStart = qwen.calls.find(call => call.path === "/api/llama-cpp/start");
+  assert.match(qwenStart.body.model_path, /^C:\\AIModels\\Qwen4-35B/);
+  assert.equal(qwenStart.body.mmproj_offload, false);
+
+  const gemmaSettings = {
+    model: "llama.cpp::Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M",
+    llamaCpp: {
+      profile: "gemma4",
+      serverPath: "F:\\AIModels\\llama.cpp\\b13357\\llama-server.exe",
+      modelPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf",
+      mmprojPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\mmproj-Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-BF16.gguf",
+    },
+  };
+  const gemma = await makeRenderer(undefined, [], gemmaSettings, false, "", false, [], {running:false}, undefined, true);
+  t.after(() => gemma.window.close());
+  gemma.window.document.querySelector("#input").value = "Gemma path migration";
+  gemma.window.document.querySelector("#btnSend").click();
+  await waitFor(() => gemma.chatRequests.length === 1);
+  const gemmaStart = gemma.calls.find(call => call.path === "/api/llama-cpp/start");
+  assert.match(gemmaStart.body.model_path, /^C:\\AIModels\\Gemma4-12B/);
+  assert.equal(gemmaStart.body.mmproj_offload, true);
 });
 
 test("legacy chat fixture preserves sampling settings", async (t) => {

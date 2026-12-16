@@ -26,8 +26,8 @@ const LOCAL_LLAMA_PROFILES = {
   },
   gemma4: {
     label: "Gemma4 12B QAT Uncensored Balanced Q4 K M",
-    modelPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf",
-    mmprojPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\mmproj-Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-BF16.gguf",
+    modelPath: "C:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf",
+    mmprojPath: "C:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\mmproj-Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-BF16.gguf",
     mmprojOffload: true, context: 16384, specType: "none", specDraftNMax: 3,
   },
 };
@@ -161,12 +161,19 @@ try {
       state.settings.llamaCpp.serverPath = DEFAULT_LLAMA_CPP_SETTINGS.serverPath;
     }
     const previousQwenPath = "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\UD-Q3_K_XL\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf";
+    const previousGemmaPath = "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf";
     if (savedLlama?.modelPath === previousQwenPath) {
       state.settings.llamaCpp.modelPath = LOCAL_LLAMA_PROFILES.qwen4.modelPath;
       state.settings.llamaCpp.mmprojPath = LOCAL_LLAMA_PROFILES.qwen4.mmprojPath;
+    } else if (savedLlama?.modelPath === previousGemmaPath) {
+      state.settings.llamaCpp.modelPath = LOCAL_LLAMA_PROFILES.gemma4.modelPath;
+      state.settings.llamaCpp.mmprojPath = LOCAL_LLAMA_PROFILES.gemma4.mmprojPath;
     }
     if(savedLlama && typeof savedLlama==="object" && !Object.hasOwn(savedLlama,"mmprojOffload")) {
-      state.settings.llamaCpp.mmprojOffload = savedLlama.modelPath === LOCAL_LLAMA_PROFILES.qwen4.modelPath ? false : true;
+      state.settings.llamaCpp.mmprojOffload = (
+        savedLlama.modelPath === previousQwenPath
+        || savedLlama.modelPath === LOCAL_LLAMA_PROFILES.qwen4.modelPath
+      ) ? false : true;
     }
     if (!Object.hasOwn(LOCAL_LLAMA_PROFILES, state.settings.llamaCpp.profile)) {
       state.settings.llamaCpp.profile = state.settings.llamaCpp.modelPath === LOCAL_LLAMA_PROFILES.gemma4.modelPath ? "gemma4" : "qwen4";
