@@ -27,6 +27,8 @@ const WORKSPACE =
 let mainWindow = null;
 let companionOverlay = null;
 let avatarModelPath = null;
+let avatarCharacter = null;
+let avatarLegacyGenerated = false;
 let gcRuntimeProc = null;
 let backendProc = null;
 const hasInstanceLock = app.requestSingleInstanceLock();
@@ -234,9 +236,23 @@ async function loadAvatarFile(filePath) {
   if (![".vrm", ".glb"].includes(extension)) throw new Error("Es werden .vrm- und .glb-Modelle unterstützt.");
   const stat = await fs.promises.stat(filePath);
   if (!stat.isFile() || stat.size > 250 * 1024 * 1024) throw new Error("VRM-Datei fehlt oder überschreitet 250 MB.");
+  const bytes = await fs.promises.readFile(filePath);
+  const id = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+  let character = null, legacyGenerated = false;
+  const generated = path.resolve(path.dirname(filePath)).toLowerCase() ===
+    path.resolve(app.getPath("userData"), "companion-avatars").toLowerCase();
+  if (generated) {
+    try {
+      const metadata = JSON.parse(await fs.promises.readFile(filePath + ".json", "utf8"));
+      if (metadata.id === id && metadata.character && typeof metadata.character === "object") character = metadata.character;
+    } catch (_) { legacyGenerated = true; }
+  }
   avatarModelPath = filePath;
-  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath }), "utf8");
-  return { name: path.basename(filePath), base64: (await fs.promises.readFile(filePath)).toString("base64"), format: extension.slice(1) };
+  avatarCharacter = character;
+  avatarLegacyGenerated = legacyGenerated;
+  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"),
+    JSON.stringify({ path:filePath, character, legacyGenerated }), "utf8");
+  return { name: path.basename(filePath), base64: bytes.toString("base64"), format: extension.slice(1), id, character, legacyGenerated };
 }
 
 async function loadBackend(retry = 0) {
@@ -325,11 +341,27 @@ ipcMain.handle("avatar:saveGenerated", async (event, payload) => {
   const root = path.join(app.getPath("userData"), "companion-avatars");
   await fs.promises.mkdir(root, { recursive: true });
   const safeName = String(payload.name || "Infliction Avatar").replace(/[^\p{L}\p{N}_ -]/gu, "").trim().slice(0, 60) || "Infliction Avatar";
-  const filePath = path.join(root, `${safeName}.glb`);
+  const id = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+  const filePath = path.join(root, `${safeName}-${id.slice(0, 16)}.glb`);
+  const character = payload.character && typeof payload.character === "object" &&
+    !Array.isArray(payload.character) && JSON.stringify(payload.character).length <= 262144 ? payload.character : null;
   await fs.promises.writeFile(filePath, bytes);
+  await fs.promises.writeFile(filePath + ".json", JSON.stringify({ id, character }), "utf8");
   avatarModelPath = filePath;
-  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath }), "utf8");
-  return { name: path.basename(filePath), format: "glb" };
+  avatarCharacter = character;
+  avatarLegacyGenerated = false;
+  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath, character }), "utf8");
+  return { name: path.basename(filePath), format: "glb", id };
+});
+
+const avatarPreferences = require("./avatar_preferences.cjs").createAvatarPreferenceStore(() => app.getPath("userData"));
+ipcMain.handle("avatar:getPreferences", async (event, id) => {
+  if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar request.");
+  return avatarPreferences.get(id);
+});
+ipcMain.handle("avatar:savePreferences", async (event, id, preferences) => {
+  if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar request.");
+  return avatarPreferences.save(id, preferences);
 });
 
 ipcMain.handle("avatar:getSavedModel", async () => {
@@ -337,7 +369,9 @@ ipcMain.handle("avatar:getSavedModel", async () => {
   try {
     const stat = await fs.promises.stat(avatarModelPath);
     if (!stat.isFile() || stat.size > 250 * 1024 * 1024) return null;
-    return { name: path.basename(avatarModelPath), base64: (await fs.promises.readFile(avatarModelPath)).toString("base64") };
+    const bytes = await fs.promises.readFile(avatarModelPath);
+    const id = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+    return { name: path.basename(avatarModelPath), base64: bytes.toString("base64"), id, character:avatarCharacter, legacyGenerated:avatarLegacyGenerated };
   } catch (_) { return null; }
 });
 
@@ -488,7 +522,12 @@ if (hasInstanceLock) app.whenReady().then(async () => {
   });
   try {
     const saved = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "companion-model.json"), "utf8"));
-    if (typeof saved.path === "string" && [".vrm", ".glb"].includes(path.extname(saved.path).toLowerCase())) avatarModelPath = saved.path;
+    if (typeof saved.path === "string" && [".vrm", ".glb"].includes(path.extname(saved.path).toLowerCase())) {
+      avatarModelPath = saved.path;
+      avatarCharacter = saved.character && typeof saved.character === "object" ? saved.character : null;
+      avatarLegacyGenerated = !avatarCharacter && saved.legacyGenerated !== false && path.resolve(path.dirname(saved.path)).toLowerCase() ===
+        path.resolve(app.getPath("userData"), "companion-avatars").toLowerCase();
+    }
   } catch (_) { /* no saved avatar */ }
   try { if (!avatarModelPath || !(await fs.promises.stat(avatarModelPath)).isFile()) avatarModelPath = null; }
   catch (_) { avatarModelPath = null; }

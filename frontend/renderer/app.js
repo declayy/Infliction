@@ -6098,7 +6098,8 @@ function loadCompanionModel(model, requestId = null) {
   companionBlobUrl = URL.createObjectURL(new Blob([binary], { type: "model/gltf-binary" }));
   const label = $("#companionAvatarLabel");
   if (label) label.textContent = `Lade ${model.name} …`;
-  return sendCompanionCommand({ cmd: "loadVrm", url: companionBlobUrl, requestId });
+  return sendCompanionCommand({ cmd: "loadVrm", url: companionBlobUrl, requestId,
+    character:model.character || null, legacyGenerated:!!model.legacyGenerated, modelId:model.id });
 }
 
 async function loadSavedCompanionModel() {
@@ -6112,6 +6113,10 @@ function handleCompanionViewerMessage(event) {
   if (event.origin !== location.origin || event.source !== $("#companionViewer")?.contentWindow) return;
   const message = event.data;
   if (message?.channel !== "infliction-companion") return;
+  if (message.event === "avatarPreferencesError") {
+    const status = $("#companionStatus");
+    if (status) { status.textContent = "Avatar-Einstellungen konnten nicht dauerhaft gespeichert oder geladen werden: " + (message.message || "Unbekannter Fehler"); status.classList.add("err"); }
+  }
   if (message.event === "ready") {
     companionCapabilities = message.capabilities || companionCapabilities;
     if (document.body.classList.contains("avatar-overlay")) {

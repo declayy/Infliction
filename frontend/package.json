@@ -32,6 +32,7 @@
     "files": [
       "main.js",
       "backend_shutdown.cjs",
+      "avatar_preferences.cjs",
       "preload.js",
       "package.json",
       "assets/**/*",

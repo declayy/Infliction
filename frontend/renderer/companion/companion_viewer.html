@@ -278,9 +278,11 @@ renderer.domElement.addEventListener('pointerleave', () => {
 // Character config (morphs + material colors)
 // ═══════════════════════════════════════════════════
 let characterConfig = readStoredJson('inflictionCharacterConfig', null);
+let avatarPreferenceKey = null;
+let avatarPreferenceStorageReady = true;
 
 function saveCharacterConfig() {
-  try { localStorage.setItem('inflictionCharacterConfig', JSON.stringify(characterConfig || {})); } catch (_) {}
+  persistAvatarPreferences();
 }
 
 const MAT_RULES = {
@@ -329,6 +331,57 @@ let supportedOutfits = [];
 let selectedOutfit = localStorage.getItem('inflictionCompanionOutfit') || '';
 let garmentVisibility = Object.assign(Object.create(null), readStoredJson('inflictionCompanionGarmentVisibility', {}));
 
+function persistAvatarPreferences() {
+  if (!avatarPreferenceKey) return;
+  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords };
+  try {
+    localStorage.setItem(avatarPreferenceKey, JSON.stringify(preferences));
+  } catch (_) {}
+  const id = avatarPreferenceKey.slice('inflictionAvatarPreferences:'.length);
+  if (avatarPreferenceStorageReady) {
+    void window.parent?.infliction?.saveAvatarPreferences?.(id, preferences)?.catch(error => {
+      postToHost({ event:'avatarPreferencesError', message:String(error?.message || error).slice(0, 300) });
+    });
+  }
+}
+
+async function activateAvatarPreferences(id, generation) {
+  const key = typeof id === 'string' && /^[a-f0-9]{64}$/.test(id) ? 'inflictionAvatarPreferences:' + id : null;
+  let saved = null, storageReady = true;
+  if (key) {
+    try { saved = await window.parent?.infliction?.getAvatarPreferences?.(id) || null; }
+    catch (error) {
+      storageReady = false;
+      postToHost({ event:'avatarPreferencesError', message:String(error?.message || error).slice(0, 300) });
+    }
+    saved ||= readStoredJson(key, null);
+  }
+  if (generation !== avatarLoadGeneration) return false;
+  avatarPreferenceKey = key;
+  avatarPreferenceStorageReady = storageReady;
+  let preferences = saved;
+  if (!preferences && key) {
+    try {
+      if (!localStorage.getItem('inflictionAvatarPreferencesMigrated')) {
+        preferences = {
+          characterConfig:readStoredJson('inflictionCharacterConfig', null),
+          selectedOutfit:localStorage.getItem('inflictionCompanionOutfit') || '',
+          garmentVisibility:readStoredJson('inflictionCompanionGarmentVisibility', {}),
+          wornGarments:readStoredJson('inflictionWornGarments', [])
+        };
+        localStorage.setItem('inflictionAvatarPreferencesMigrated', '1');
+      }
+    } catch (_) {}
+  }
+  characterConfig = preferences?.characterConfig || null;
+  selectedOutfit = typeof preferences?.selectedOutfit === 'string' ? preferences.selectedOutfit : '';
+  garmentVisibility = Object.assign(Object.create(null), preferences?.garmentVisibility || {});
+  wornGarmentRecords = Array.isArray(preferences?.wornGarments) ? preferences.wornGarments.filter(
+    item => item && /^[a-f0-9]{64}$/.test(item.id) && typeof item.name === 'string') : [];
+  persistAvatarPreferences();
+  return true;
+}
+
 function setGarmentVisibility(targets, visible) {
   if (!vrm || !Array.isArray(targets) || typeof visible !== 'boolean') return false;
   const wanted = new Set(targets.map(name => String(name).trim().toLowerCase()).filter(Boolean));
@@ -349,7 +402,7 @@ function setGarmentVisibility(targets, visible) {
   });
   if (!changed) return false;
   for (const name of wanted) garmentVisibility[name] = visible;
-  localStorage.setItem('inflictionCompanionGarmentVisibility', JSON.stringify(garmentVisibility));
+  persistAvatarPreferences();
   return true;
 }
 
@@ -401,7 +454,7 @@ function applyOutfit(name) {
     }
   });
   selectedOutfit = key;
-  localStorage.setItem('inflictionCompanionOutfit', key);
+  persistAvatarPreferences();
   applyStoredGarmentVisibility();
   return true;
 }
@@ -470,14 +523,16 @@ async function wearGarment(record, persist = true) {
   if (persist) {
     wornGarmentRecords = [...wornGarmentRecords.filter(item => item.id !== record.id),
       { id:record.id, name:String(record.name || record.id).slice(0, 80) }];
-    localStorage.setItem('inflictionWornGarments', JSON.stringify(wornGarmentRecords));
+    persistAvatarPreferences();
   }
 }
 async function restoreWornGarments() {
   if (!window.parent?.infliction?.getGarment) return;
+  const avatar = vrm;
   for (const record of wornGarmentRecords) {
     try {
       const file = await window.parent.infliction.getGarment(record.id);
+      if (vrm !== avatar) return;
       await wearGarment({ ...file, name:record.name }, false);
     } catch (error) {
       postToHost({ event:'garmentRestoreError', message:String(error?.message || error).slice(0, 300) });
@@ -490,10 +545,10 @@ function removeGarment(id) {
   activeGarments.get(record.id)?.dispose();
   activeGarments.delete(record.id);
   wornGarmentRecords = wornGarmentRecords.filter(item => item.id !== record.id);
-  localStorage.setItem('inflictionWornGarments', JSON.stringify(wornGarmentRecords));
+  persistAvatarPreferences();
   return true;
 }
-let currentAvatarInput = readStoredJson('inflictionAraCharacter', { random: 17, name: 'Infliction Companion' });
+let currentAvatarInput = null;
 
 // Idle physics
 let breathPhase = 0;
@@ -552,14 +607,21 @@ function setLoadingVisible(show, pct) {
   else       el.classList.remove('active');
 }
 
-function loadVrm(url, requestId = null, generatedModel = null) {
+let avatarLoadGeneration = 0;
+function loadVrm(url, requestId = null, generatedModel = null, character = null, modelId = null) {
+  const generation = ++avatarLoadGeneration;
   showPlaceholder(false);
   setLoadingVisible(true, 0);
 
   loader.load(
     url,
     async (gltf) => {
+      if (generation !== avatarLoadGeneration || !await activateAvatarPreferences(modelId, generation)) {
+        VRMUtils.deepDispose(gltf.scene);
+        return;
+      }
       const loaded = gltf.userData.vrm;
+      currentAvatarInput = character && typeof character === 'object' ? character : null;
       if (vrm) {
         activeMotion = null;
         activeGarments.forEach(garment => garment.dispose());
@@ -630,6 +692,10 @@ function loadVrm(url, requestId = null, generatedModel = null) {
       setLoadingVisible(true, pct);
     },
     (err) => {
+      if (generation !== avatarLoadGeneration) {
+        if (generatedModel) URL.revokeObjectURL(url);
+        return;
+      }
       console.error('VRM load error:', err);
       setLoadingVisible(false, 0);
       showPlaceholder(!vrm);
@@ -690,12 +756,20 @@ async function generateAvatar(input, options, requestId) {
     const chunkSize = 0x8000;
     for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
     const base64 = btoa(binary);
-    const model = await window.parent.infliction.saveGeneratedAvatar({ name: resolved.name || 'Infliction Avatar', base64 });
-    currentAvatarInput = resolved;
-    localStorage.setItem('inflictionAraCharacter', JSON.stringify(currentAvatarInput));
+    const model = await window.parent.infliction.saveGeneratedAvatar({ name: resolved.name || 'Infliction Avatar', base64, character:resolved });
+    if (currentAvatarInput && model?.id && avatarPreferenceKey) {
+      try {
+        await window.parent.infliction.saveAvatarPreferences(model.id, {
+          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords
+        });
+      } catch (error) {
+        postToHost({ event:'avatarPreferencesError', message:String(error?.message || error).slice(0, 300) });
+      }
+    }
+    try { localStorage.setItem('inflictionAraCharacter', JSON.stringify(resolved)); } catch (_) {}
     const blob = new Blob([bytes], { type: 'model/gltf-binary' });
     const url = URL.createObjectURL(blob);
-    loadVrm(url, requestId, { name: model?.name, format: model?.format });
+    loadVrm(url, requestId, { name: model?.name, format: model?.format }, resolved, model?.id);
   } catch (error) {
     setLoadingVisible(false, 0);
     showPlaceholder(!vrm);
@@ -975,7 +1049,7 @@ function handleHostCommand(msg) {
   if (!msg || typeof msg !== 'object') return;
   switch (msg.cmd) {
     case 'loadVrm':
-      loadVrm(msg.url, msg.requestId);
+      loadVrm(msg.url, msg.requestId, null, msg.character || (msg.legacyGenerated ? readStoredJson('inflictionAraCharacter', null) : null), msg.modelId);
       break;
     case 'generateAvatar':
       void generateAvatar(msg.input, msg.options, msg.requestId);
