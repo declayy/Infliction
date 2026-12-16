@@ -351,6 +351,7 @@ def main() -> int:
         f"{BACKEND / 'builtin_skills' / 'superpowers'}"
         f"{os_sep()}builtin_skills/superpowers",
         "--add-data", f"{stage_own_source()}{os_sep()}own_source",
+        "--add-data", f"{BACKEND / 'companion_tts.ps1'}{os_sep()}.",
         "--distpath", str(DIST),
         "--workpath", str(BUILD / "work"),
         "--specpath", str(BUILD),

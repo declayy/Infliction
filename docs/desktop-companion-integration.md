@@ -236,7 +236,13 @@ Infliction. Install the matching Windows release and a multilingual model
 from https://github.com/ggml-org/whisper.cpp and
 https://huggingface.co/ggerganov/whisper.cpp. Audio is processed locally and
 temporary files are removed after transcription. Microphone permission is
-required. Voice output and continuous wake-word detection are separate features.
+required. Continuous wake-word detection is not implemented.
+
+Companion Studio and overlay replies are spoken using the installed Windows
+speech synthesizer. Say or type `Stimme aus` or `Stimme an` to change this
+setting. Normal IDE chat stays silent. The embedded avatar's mouth follows the
+audio amplitude during playback. Code blocks are omitted and spoken replies
+are limited to 1600 characters. Windows supplies the available voices.
 
 ## Reference-based body proportions
 

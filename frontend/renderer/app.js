@@ -2304,7 +2304,7 @@ async function fitAvatarFromReference(image) {
   return shape;
 }
 
-async function sendMessage() {
+async function sendMessage(options = {}) {
   if (referenceShapePending) return;
   const input = $("#input");
   hideSlashMenu();
@@ -2857,6 +2857,17 @@ async function sendMessage() {
   $("#btnSend").disabled = false;
   $("#btnStop").classList.add("hidden");
   setAgentState("Agent bereit", false);
+  if (options.companionVoice && companionSpeechEnabled() && terminalEvent && !requestError && !streamError && full) {
+    const spoken = bubble.cloneNode(true);
+    spoken.querySelectorAll("pre, code, button").forEach(node => node.remove());
+    const text = spoken.textContent.replace(/\s+/g, " ").trim().slice(0, 1600);
+    if (text) {
+      void import("./companion/speech_output.js").then(({ speakCompanion }) =>
+        speakCompanion(text, (navigator.language || "").startsWith("en") ? "en" : "de",
+          level => sendCompanionCommand({ cmd:"setSpeechLevel", level }))
+      ).catch(error => setStatus("Sprachausgabe fehlgeschlagen: " + error.message));
+    }
+  }
   void drainDeferredUiActions();
   if (!(streamError && !terminalEvent)) {
     setStatus(requestError || (full ? "Fertig" : ""));
@@ -6177,17 +6188,31 @@ function validateCompanionMotion(args) {
 
 let companionVoiceRecognition = null;
 let companionVoiceBusy = false;
+function companionSpeechEnabled() {
+  return localStorage.getItem("inflictionCompanionSpeech") !== "off";
+}
 function sendCompanionOverlayPrompt() {
   const prompt = document.body.classList.contains("avatar-overlay")
     ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
   const input = $("#input");
   if (!prompt?.value.trim() || !input) return;
+  const command = prompt.value.trim().toLowerCase().replace(/[.!]$/, "");
+  if (["stimme aus", "sprachausgabe aus", "/voice off"].includes(command) ||
+      ["stimme an", "sprachausgabe an", "/voice on"].includes(command)) {
+    const enabled = ["stimme an", "sprachausgabe an", "/voice on"].includes(command);
+    localStorage.setItem("inflictionCompanionSpeech", enabled ? "on" : "off");
+    if (!enabled) void import("./companion/speech_output.js").then(({ stopSpeech }) => stopSpeech());
+    prompt.value = "";
+    setStatus(enabled ? "Companion-Sprachausgabe aktiviert." : "Companion-Sprachausgabe deaktiviert.");
+    return;
+  }
+  void import("./companion/speech_output.js").then(({ stopSpeech }) => stopSpeech());
   input.value = prompt.value.trim();
   prompt.value = "";
   if (prompt.id === "companionOverlayPrompt") prompt.placeholder = "Companion per Prompt steuern …";
   const refs = $("#companionStudioRefs");
   if (refs) refs.textContent = "Referenzen werden an den Agenten gesendet …";
-  void sendMessage();
+  void sendMessage({ companionVoice:true });
 }
 
 async function loadCompanionVideoReference(file) {
@@ -6298,6 +6323,7 @@ async function startCompanionVoiceInput() {
   const button = prompt?.id === "companionOverlayPrompt" ? $("#companionOverlayVoice") : $("#companionStudioVoice");
   if (!prompt) return;
   companionVoiceBusy = true;
+  void import("./companion/speech_output.js").then(({ stopSpeech }) => stopSpeech());
   if (button) button.disabled = true;
   try {
     const status = await api("/api/companion/speech/status");

@@ -689,6 +689,22 @@ async def companion_speech_transcribe(request: Request, language: str = "auto") 
     return {"text": text}
 
 
+class CompanionSpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1600)
+    language: Literal["de", "en"] = "de"
+
+
+@app.post("/api/companion/speech/synthesize")
+async def companion_speech_synthesize(request: CompanionSpeechRequest) -> Response:
+    try:
+        audio = await asyncio.to_thread(companion_speech.synthesize, request.text, request.language)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/companion/status")
 async def companion_status() -> dict[str, Any]:
     gc_status = await asyncio.to_thread(gc_companion_status)

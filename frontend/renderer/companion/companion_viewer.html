@@ -364,6 +364,7 @@ let blinkT      = 0;
 
 // Talking
 let isTalking   = false;
+let externalSpeechLevel = null;
 let talkPhase   = 0;
 let activeMotion = null;
 const learnedMotions = Object.assign(Object.create(null), readStoredJson('inflictionCompanionMotions', {}));
@@ -590,7 +591,7 @@ function animateIdle(dt) {
   if (head) {
     head.rotation.y = swayY;
     head.rotation.z = swayZ * 0.08;
-    if (isTalking) {
+    if (isTalking || externalSpeechLevel !== null) {
       talkPhase += dt * 5;
       head.rotation.x = Math.sin(talkPhase) * 0.025;
     } else {
@@ -752,10 +753,10 @@ function lerpEmotions(dt) {
   }
 
   // Talking mouth morph (aa / ih lipflap)
-  if (isTalking) {
+  if (isTalking || externalSpeechLevel !== null) {
     talkPhase = (talkPhase || 0);   // already advanced in animateIdle
-    const aa = Math.max(0, Math.sin(talkPhase))       * 0.55;
-    const ih = Math.max(0, Math.sin(talkPhase + 1.2)) * 0.2;
+    const aa = externalSpeechLevel === null ? Math.max(0, Math.sin(talkPhase)) * 0.55 : externalSpeechLevel * 0.85;
+    const ih = externalSpeechLevel === null ? Math.max(0, Math.sin(talkPhase + 1.2)) * 0.2 : externalSpeechLevel * 0.15;
     if (vrm.expressionManager) { vrm.expressionManager.setValue('aa', aa); vrm.expressionManager.setValue('ih', ih); }
     else { setGenericMorph('jawOpen', aa); setGenericMorph('mouthPucker', ih); }
   } else {
@@ -828,6 +829,9 @@ function handleHostCommand(msg) {
       break;
     case 'setEmotion':
       applyEmotion(msg.emotion);
+      break;
+    case 'setSpeechLevel':
+      externalSpeechLevel = msg.level === null ? null : Math.max(0, Math.min(1, Number(msg.level) || 0));
       break;
     case 'setMorphs': {
       const morphs = msg.morphs && typeof msg.morphs === 'object' ? msg.morphs : {};

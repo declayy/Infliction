@@ -202,6 +202,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false,
+      autoplayPolicy: "no-user-gesture-required",
     },
   });
 
@@ -343,7 +344,7 @@ function openCompanionOverlay() {
     width: 390, height: Math.min(720, bounds.height - 48), minWidth: 280, minHeight: 420,
     show: false, frame: false, transparent: true, backgroundColor: "#00000000",
     alwaysOnTop: true, skipTaskbar: true, resizable: true,
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, spellcheck: false, autoplayPolicy: "no-user-gesture-required" },
   });
   companionOverlay.setAlwaysOnTop(true, "screen-saver");
   companionOverlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });

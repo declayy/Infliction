@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import io
+import base64
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import wave
@@ -14,6 +16,7 @@ MAX_SECONDS = 30
 MAX_BYTES = 16_000 * 2 * MAX_SECONDS + 4096
 _DEFAULT_ROOT = Path("F:/AIModels/whisper.cpp-v1.7.6")
 _BUSY = threading.Lock()
+_SPEAK_BUSY = threading.Lock()
 
 
 def runtime_paths() -> tuple[Path, Path]:
@@ -68,3 +71,28 @@ def transcribe(data: bytes, language: str = "auto") -> str:
             return " ".join(str(item.get("text", "")).strip() for item in parsed.get("transcription", [])).strip()
     finally:
         _BUSY.release()
+
+
+def synthesize(text: str, language: str = "de") -> bytes:
+    """Render plain text using the installed Windows speech synthesizer."""
+    if sys.platform != "win32":
+        raise FileNotFoundError("Windows-Sprachausgabe ist nicht verfügbar.")
+    text = text.strip()
+    if not text or len(text) > 1600:
+        raise ValueError("Die Sprachausgabe benötigt 1 bis 1600 Zeichen.")
+    script = Path(__file__).with_name("companion_tts.ps1").read_text(encoding="utf-8-sig")
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    payload = json.dumps({"text": text, "language": language}, ensure_ascii=False).encode("utf-8")
+    if not _SPEAK_BUSY.acquire(blocking=False):
+        raise RuntimeError("Die Sprachausgabe ist beschäftigt.")
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            input=payload, capture_output=True, timeout=90, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.returncode or not result.stdout.startswith(b"RIFF"):
+            raise RuntimeError("Windows konnte die Sprachausgabe nicht erzeugen.")
+        return result.stdout
+    finally:
+        _SPEAK_BUSY.release()
