@@ -7366,10 +7366,19 @@ def companion_control_tool(*, action: str = "status", command: str = "", argumen
         if command not in {"avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"}:
             return "Unbekannter Companion-Befehl."
         if command != "avatar.generate":
-            from gc_companion_adapter import command as gc_command
-            forwarded = gc_command(command, arguments or {})
-            if forwarded is not None:
-                return json.dumps(forwarded, ensure_ascii=False)
+            args = arguments or {}
+            local_caps = bridge.capabilities
+            local_motion = command == "avatar.play_motion" and str(args.get("name", "")) in local_caps.get("motions", [])
+            local_garments = command == "avatar.visibility" and bool(args.get("targets")) and all(
+                str(target).casefold() in {str(name).casefold() for name in local_caps.get("garmentMeshes", [])}
+                for target in args.get("targets", [])
+            )
+            prefer_embedded = local_caps.get("viewerReady") and local_caps.get("loaded") and (local_motion or local_garments)
+            if not prefer_embedded:
+                from gc_companion_adapter import command as gc_command
+                forwarded = gc_command(command, args)
+                if forwarded is not None:
+                    return json.dumps(forwarded, ensure_ascii=False)
         timeout = 240.0 if command == "avatar.generate" else 20.0
         return json.dumps(bridge.submit(command, arguments or {}, timeout), ensure_ascii=False)
     else:
