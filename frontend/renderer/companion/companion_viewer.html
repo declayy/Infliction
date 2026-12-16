@@ -740,7 +740,7 @@ function handleHostCommand(msg) {
       const name = String(msg.name || '').trim().slice(0, 80);
       const frames = Array.isArray(msg.frames) ? msg.frames : [];
       if (!name || frames.length < 2 || frames.length > 10) break;
-      learnedMotions[name] = { description: String(msg.description || '').slice(0, 500), frames };
+      learnedMotions[name] = { description: String(msg.description || '').slice(0, 500), sourceHeight:Math.max(0.01, Number(msg.sourceHeight) || 1), frames };
       localStorage.setItem('inflictionCompanionMotions', JSON.stringify(learnedMotions));
       postToHost({ event: 'motionLearned', name });
       break;

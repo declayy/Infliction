@@ -6058,9 +6058,15 @@ function validateCompanionMotion(args) {
       if (!COMPANION_BONES.has(name) || ![x,y,z].every(Number.isFinite) || [x,y,z].some((value) => value < -180 || value > 180)) return null;
       bones.push({ bone: name, x, y, z, blend: Math.max(0.05, Math.min(1.5, Number.isFinite(Number(bone.blend)) ? Number(bone.blend) : 0.5)) });
     }
-    frames.push({ duration, bones });
+    let root;
+    if (frame.root !== undefined) {
+      const x = Number(frame.root?.x), y = Number(frame.root?.y), z = Number(frame.root?.z);
+      if (![x, y, z].every(Number.isFinite) || [x, y, z].some(value => Math.abs(value) > 1)) return null;
+      root = { x, y, z };
+    }
+    frames.push({ duration, bones, ...(root ? { root } : {}) });
   }
-  return total <= 60 ? { name: String(args.name), description: String(args.description).trim(), frames } : null;
+  return total <= 60 ? { name: String(args.name), description: String(args.description).trim(), sourceHeight:1, frames } : null;
 }
 
 let companionVoiceRecognition = null;
