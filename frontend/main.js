@@ -229,12 +229,13 @@ function isTrustedAppSender(sender) {
 }
 
 async function loadAvatarFile(filePath) {
-  if (typeof filePath !== "string" || path.extname(filePath).toLowerCase() !== ".vrm") throw new Error("Es werden nur .vrm-Modelle unterstützt.");
+  const extension = typeof filePath === "string" ? path.extname(filePath).toLowerCase() : "";
+  if (![".vrm", ".glb"].includes(extension)) throw new Error("Es werden .vrm- und .glb-Modelle unterstützt.");
   const stat = await fs.promises.stat(filePath);
   if (!stat.isFile() || stat.size > 250 * 1024 * 1024) throw new Error("VRM-Datei fehlt oder überschreitet 250 MB.");
   avatarModelPath = filePath;
   await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath }), "utf8");
-  return { name: path.basename(filePath), base64: (await fs.promises.readFile(filePath)).toString("base64") };
+  return { name: path.basename(filePath), base64: (await fs.promises.readFile(filePath)).toString("base64"), format: extension.slice(1) };
 }
 
 async function loadBackend(retry = 0) {
@@ -284,13 +285,29 @@ ipcMain.handle("dialog:openAvatarModel", async () => {
   const result = await dialog.showOpenDialog(owner, {
     properties: ["openFile"],
     title: "VRM-Avatar öffnen",
-    filters: [{ name: "VRM Avatar", extensions: ["vrm"] }],
+    filters: [{ name: "3D Avatar", extensions: ["vrm", "glb"] }],
   });
   if (result.canceled || !result.filePaths[0]) return null;
   return loadAvatarFile(result.filePaths[0]);
 });
 
 ipcMain.handle("avatar:loadPath", async (_event, filePath) => loadAvatarFile(filePath));
+
+ipcMain.handle("avatar:saveGenerated", async (event, payload) => {
+  if (!isTrustedAppSender(event.sender)) throw new Error("Untrusted avatar generation request.");
+  if (!payload || typeof payload.base64 !== "string" || payload.base64.length > 360 * 1024 * 1024) throw new Error("Ungültiger oder zu großer Avatar.");
+  const bytes = Buffer.from(payload.base64, "base64");
+  if (!bytes.length || bytes.length > 250 * 1024 * 1024) throw new Error("Avatar-Datei überschreitet 250 MB.");
+  if (bytes.length < 12 || bytes.toString("ascii", 0, 4) !== "glTF") throw new Error("Ara3D hat keine gültige GLB-Datei erzeugt.");
+  const root = path.join(app.getPath("userData"), "companion-avatars");
+  await fs.promises.mkdir(root, { recursive: true });
+  const safeName = String(payload.name || "Infliction Avatar").replace(/[^\p{L}\p{N}_ -]/gu, "").trim().slice(0, 60) || "Infliction Avatar";
+  const filePath = path.join(root, `${safeName}.glb`);
+  await fs.promises.writeFile(filePath, bytes);
+  avatarModelPath = filePath;
+  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath }), "utf8");
+  return { name: path.basename(filePath), format: "glb" };
+});
 
 ipcMain.handle("avatar:getSavedModel", async () => {
   if (!avatarModelPath) return null;
@@ -428,7 +445,7 @@ if (hasInstanceLock) app.whenReady().then(async () => {
   });
   try {
     const saved = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "companion-model.json"), "utf8"));
-    if (typeof saved.path === "string" && path.extname(saved.path).toLowerCase() === ".vrm") avatarModelPath = saved.path;
+    if (typeof saved.path === "string" && [".vrm", ".glb"].includes(path.extname(saved.path).toLowerCase())) avatarModelPath = saved.path;
   } catch (_) { /* no saved avatar */ }
   try { if (!avatarModelPath || !(await fs.promises.stat(avatarModelPath)).isFile()) avatarModelPath = null; }
   catch (_) { avatarModelPath = null; }

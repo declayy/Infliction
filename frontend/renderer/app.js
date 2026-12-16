@@ -5900,6 +5900,7 @@ async function refreshCompanionStatus() {
 let companionBlobUrl = null;
 let companionModelLoadRequested = false;
 let companionCapabilities = { loaded: false, morphs: [], materials: [], expressions: [], outfits: [], motions: [] };
+const pendingAvatarGenerations = new Map();
 function sendCompanionCommand(command) {
   const frame = $("#companionViewer");
   if (!frame?.contentWindow) return false;
@@ -5957,6 +5958,18 @@ function handleCompanionViewerMessage(event) {
   if (message.event === "vrmError") {
     const status = $("#companionStatus");
     if (status) { status.textContent = `VRM konnte nicht geladen werden: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
+  }
+  if (message.event === "avatarGenerated" || message.event === "avatarGenerationError") {
+    const pending = pendingAvatarGenerations.get(message.requestId);
+    if (pending) { pendingAvatarGenerations.delete(message.requestId); pending(message); }
+    if (message.event === "avatarGenerated") {
+      const label = $("#companionAvatarLabel");
+      if (label) label.textContent = message.model?.name ? `Erzeugt: ${message.model.name}` : "Avatar erzeugt";
+    }
+    if (message.event === "avatarGenerationError") {
+      const status = $("#companionStatus");
+      if (status) { status.textContent = `Avatar-Erzeugung fehlgeschlagen: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
+    }
   }
 }
 
@@ -6076,6 +6089,16 @@ async function pollCompanionCommands() {
           if (model) { loadCompanionModel(model); result = true; }
           else result = false;
         } catch (error) { result = false; }
+      } else if (task.command === "avatar.generate") {
+        const requestId = task.id;
+        result = await new Promise((resolve) => {
+          const timer = window.setTimeout(() => { pendingAvatarGenerations.delete(requestId); resolve({ event: "avatarGenerationError", message: "Zeitlimit bei der Avatar-Erzeugung." }); }, 240000);
+          pendingAvatarGenerations.set(requestId, (message) => { window.clearTimeout(timer); resolve(message); });
+          if (!sendCompanionCommand({ cmd: "generateAvatar", input: args.character || args.input || {}, options: args.options || {}, requestId })) {
+            window.clearTimeout(timer); pendingAvatarGenerations.delete(requestId); resolve({ event: "avatarGenerationError", message: "Avatar-Viewer ist nicht erreichbar." });
+          }
+        });
+        result = result?.event === "avatarGenerated";
       } else if (task.command === "avatar.emotion") {
         const supported = new Set(["idle", "happy", "sad", "thinking", "surprised", "talking"]);
         result = companionCapabilities.loaded && supported.has(String(args.emotion || "")) && sendCompanionCommand({ cmd: "setEmotion", emotion: args.emotion });

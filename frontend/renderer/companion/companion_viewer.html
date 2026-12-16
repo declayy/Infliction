@@ -2,6 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' blob:; connect-src 'self' https://cdn.jsdelivr.net blob:; img-src 'self' data: blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline';"/>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
@@ -46,7 +47,8 @@
 {
   "imports": {
     "three": "./js/three.module.js",
-    "@pixiv/three-vrm": "./js/three-vrm.module.js"
+    "@pixiv/three-vrm": "./js/three-vrm.module.js",
+    "ara3d": "./vendor/ara3d/index.js"
   }
 }
 </script>
@@ -56,6 +58,7 @@ import * as THREE from 'three';
 import { GLTFLoader }    from './js/GLTFLoader.js';
 import { OrbitControls } from './js/OrbitControls.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { createCharacter } from 'ara3d';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -248,6 +251,10 @@ function applyCharacterConfig(cfg) {
 // VRM state
 // ═══════════════════════════════════════════════════
 let vrm = null;
+let genericAvatar = false;
+let avatarMixer = null;
+let genericBones = new Map();
+let currentAvatarInput = readStoredJson('inflictionAraCharacter', { random: 17, name: 'Infliction Companion' });
 
 // Idle physics
 let breathPhase = 0;
@@ -319,15 +326,32 @@ function loadVrm(url) {
     (gltf) => {
       const loaded = gltf.userData.vrm;
 
+      genericAvatar = !loaded;
+      avatarMixer = null;
       // Fix VRM 0.x axis (VRM 1.0 is already correct)
-      VRMUtils.rotateVRM0(loaded);
+      if (loaded) VRMUtils.rotateVRM0(loaded);
 
       // Optimize materials for rendering
-      VRMUtils.removeUnnecessaryVertices(gltf.scene);
-      VRMUtils.combineSkeletons(gltf.scene);
+      if (loaded) {
+        VRMUtils.removeUnnecessaryVertices(gltf.scene);
+        VRMUtils.combineSkeletons(gltf.scene);
+      }
 
-      scene.add(loaded.scene);
-      vrm = loaded;
+      const avatarScene = loaded?.scene || gltf.scene;
+      genericBones = new Map();
+      if (!loaded) {
+        const aliases = { hips:['hips','pelvis'], spine:['spine'], chest:['spine1','chest'], upperChest:['spine2','upperchest'], neck:['neck'], head:['head'], leftShoulder:['leftshoulder'], rightShoulder:['rightshoulder'], leftUpperArm:['leftarm','leftupperarm'], rightUpperArm:['rightarm','rightupperarm'], leftLowerArm:['leftforearm','leftlowerarm'], rightLowerArm:['rightforearm','rightlowerarm'], leftHand:['lefthand'], rightHand:['righthand'], leftUpperLeg:['leftupleg','leftupperleg'], rightUpperLeg:['rightupleg','rightupperleg'], leftLowerLeg:['leftleg','leftlowerleg'], rightLowerLeg:['rightleg','rightlowerleg'], leftFoot:['leftfoot'], rightFoot:['rightfoot'], leftToes:['lefttoebase','lefttoes'], rightToes:['righttoebase','righttoes'] };
+        const normalized = new Map(Object.entries(aliases).flatMap(([bone, names]) => names.map(name => [name, bone])));
+        avatarScene.traverse(node => {
+          const name = String(node.name || '').replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+          const bone = normalized.get(name);
+          if (bone && !genericBones.has(bone)) genericBones.set(bone, node);
+        });
+      }
+      if (!loaded && gltf.animations?.length) avatarMixer = new THREE.AnimationMixer(avatarScene);
+      scene.add(avatarScene);
+      vrm = loaded || { scene: avatarScene, expressionManager: null, humanoid: null, update: () => {} };
+      if (avatarMixer) gltf.animations.forEach(clip => avatarMixer.clipAction(clip).play());
       supportedOutfits = discoverOutfits();
       if (selectedOutfit && supportedOutfits.includes(selectedOutfit)) applyOutfit(selectedOutfit);
 
@@ -335,7 +359,7 @@ function loadVrm(url) {
       if (characterConfig) applyCharacterConfig(characterConfig);
 
       // Auto-fit camera
-      const box    = new THREE.Box3().setFromObject(loaded.scene);
+      const box    = new THREE.Box3().setFromObject(avatarScene);
       const height = box.max.y - box.min.y;
       const cx     = (box.max.x + box.min.x) / 2;
       const cy     = box.min.y + height * 0.5;
@@ -360,11 +384,63 @@ function loadVrm(url) {
   );
 }
 
+async function generateAvatar(input, options, requestId) {
+  if (typeof input === 'string') currentAvatarInput = input;
+  else if (input && typeof input === 'object') {
+    const merge = (base, patch) => {
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+      const out = base && typeof base === 'object' && !Array.isArray(base) ? { ...base } : {};
+      for (const [key, value] of Object.entries(patch)) out[key] = value && typeof value === 'object' && !Array.isArray(value) ? merge(out[key], value) : value;
+      return out;
+    };
+    if ('params' in input && !('kind' in input) && !('preset' in input)) currentAvatarInput = merge(currentAvatarInput && typeof currentAvatarInput === 'object' && 'random' in currentAvatarInput ? {} : currentAvatarInput, input.params);
+    else if ('kind' in input || 'preset' in input) currentAvatarInput = { ...input, ...(input.params ? { params: merge({}, input.params) } : {}) };
+    else currentAvatarInput = merge(currentAvatarInput, input);
+  }
+  localStorage.setItem('inflictionAraCharacter', JSON.stringify(currentAvatarInput));
+  showPlaceholder(false); setLoadingVisible(true, 5);
+  try {
+    const character = await createCharacter(currentAvatarInput, {
+      ...(options && typeof options === 'object' ? options : {}),
+      onProgress: (label, fraction) => {
+        setLoadingVisible(true, Math.round(Math.max(0, Math.min(1, fraction)) * 100));
+        document.getElementById('loading-text').textContent = String(label || 'Erzeuge Avatar …').slice(0, 100);
+      }
+    });
+    const bytes = character.glb instanceof Uint8Array ? character.glb : new Uint8Array(character.glb);
+    currentAvatarInput = character.params;
+    localStorage.setItem('inflictionAraCharacter', JSON.stringify(currentAvatarInput));
+    if (!window.parent?.infliction?.saveGeneratedAvatar) throw new Error('Speichern des generierten Avatars wird von dieser Infliction-Version nicht unterstützt.');
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    const base64 = btoa(binary);
+    const model = await window.parent.infliction.saveGeneratedAvatar({ name: currentAvatarInput.name || 'Infliction Avatar', base64 });
+    const blob = new Blob([bytes], { type: 'model/gltf-binary' });
+    const url = URL.createObjectURL(blob);
+    loadVrm(url);
+    postToHost({ event: 'avatarGenerated', requestId, model: { name: model?.name, format: model?.format } });
+  } catch (error) {
+    setLoadingVisible(false, 0);
+    showPlaceholder(!vrm);
+    postToHost({ event: 'avatarGenerationError', requestId, message: String(error?.message || error).slice(0, 500) });
+  }
+}
+
 // ═══════════════════════════════════════════════════
 // Per-frame animations
 // ═══════════════════════════════════════════════════
 function animateIdle(dt) {
   if (!vrm) return;
+  if (!vrm.humanoid) {
+    avatarMixer?.update(dt);
+    breathPhase += dt * 0.9;
+    const chest = genericBones.get('chest') || genericBones.get('spine');
+    const head = genericBones.get('head');
+    if (chest) chest.rotation.x = Math.sin(breathPhase) * 0.008;
+    if (head) head.rotation.y = Math.sin(breathPhase * 0.35) * 0.025;
+    return;
+  }
 
   breathPhase   += dt * 0.9;
   headSwayPhase += dt * 0.35;
@@ -407,7 +483,7 @@ function animateIdle(dt) {
 }
 
 function animateBlink(dt) {
-  if (!vrm?.expressionManager) return;
+  if (!vrm) return;
 
   if (blinkPhase === 0) {
     blinkTimer -= dt;
@@ -432,8 +508,13 @@ function animateBlink(dt) {
       if (blinkT >= 1) { blinkPhase = 0; val = 0; }
     }
 
-    vrm.expressionManager.setValue('blinkLeft',  val);
-    vrm.expressionManager.setValue('blinkRight', val);
+    if (vrm.expressionManager) {
+      vrm.expressionManager.setValue('blinkLeft', val);
+      vrm.expressionManager.setValue('blinkRight', val);
+    } else {
+      setGenericMorph('eyeBlinkLeft', val);
+      setGenericMorph('eyeBlinkRight', val);
+    }
   }
 }
 
@@ -451,7 +532,7 @@ function applyMotion(now) {
   const t = Math.max(0, Math.min(1, (elapsed - times[index]) / Math.max(0.01, times[index + 1] - times[index])));
   const bonesA = new Map((a.bones || []).map((bone) => [bone.bone, bone]));
   for (const bone of b.bones || []) {
-    const node = vrm.humanoid.getNormalizedBoneNode(bone.bone);
+    const node = vrm.humanoid?.getNormalizedBoneNode(bone.bone) || genericBones.get(bone.bone);
     if (!node) continue;
     const from = bonesA.get(bone.bone) || bone;
     const blend = Math.max(0, Math.min(1, Number(bone.blend ?? 1)));
@@ -463,7 +544,7 @@ function applyMotion(now) {
 }
 
 function lerpEmotions(dt) {
-  if (!vrm?.expressionManager) return;
+  if (!vrm) return;
 
   const speed = dt * 2.5;
 
@@ -471,7 +552,11 @@ function lerpEmotions(dt) {
     const cur  = emotionCurrent[key] ?? 0;
     const next = cur + (target - cur) * Math.min(speed, 1);
     emotionCurrent[key] = next;
-    vrm.expressionManager.setValue(key, next);
+    if (vrm.expressionManager) vrm.expressionManager.setValue(key, next);
+    else {
+      const morph = { happy: ['mouthSmileLeft','mouthSmileRight'], sad: ['mouthFrownLeft','mouthFrownRight'], angry: ['browDownLeft','browDownRight'], surprised: ['jawOpen','eyeWideLeft','eyeWideRight'], relaxed: ['mouthRelax'] }[key] || [];
+      morph.forEach(name => setGenericMorph(name, next));
+    }
   }
 
   // Talking mouth morph (aa / ih lipflap)
@@ -479,12 +564,20 @@ function lerpEmotions(dt) {
     talkPhase = (talkPhase || 0);   // already advanced in animateIdle
     const aa = Math.max(0, Math.sin(talkPhase))       * 0.55;
     const ih = Math.max(0, Math.sin(talkPhase + 1.2)) * 0.2;
-    vrm.expressionManager.setValue('aa', aa);
-    vrm.expressionManager.setValue('ih', ih);
+    if (vrm.expressionManager) { vrm.expressionManager.setValue('aa', aa); vrm.expressionManager.setValue('ih', ih); }
+    else { setGenericMorph('jawOpen', aa); setGenericMorph('mouthPucker', ih); }
   } else {
-    vrm.expressionManager.setValue('aa', 0);
-    vrm.expressionManager.setValue('ih', 0);
+    if (vrm.expressionManager) { vrm.expressionManager.setValue('aa', 0); vrm.expressionManager.setValue('ih', 0); }
+    else { setGenericMorph('jawOpen', 0); setGenericMorph('mouthPucker', 0); }
   }
+}
+
+function setGenericMorph(name, value) {
+  if (vrm?.expressionManager) return;
+  vrm?.scene?.traverse(obj => {
+    const index = obj.morphTargetDictionary?.[name];
+    if (index !== undefined) obj.morphTargetInfluences[index] = Math.max(0, Math.min(1, Number(value) || 0));
+  });
 }
 
 // ═══════════════════════════════════════════════════
@@ -528,6 +621,9 @@ function handleHostCommand(msg) {
   switch (msg.cmd) {
     case 'loadVrm':
       loadVrm(msg.url);
+      break;
+    case 'generateAvatar':
+      void generateAvatar(msg.input, msg.options, msg.requestId);
       break;
     case 'loadConfig':
       characterConfig = msg.config;
@@ -612,7 +708,7 @@ window.chrome?.webview?.addEventListener('message', e => {
 });
 
 function getCapabilities() {
-  if (!vrm) return { loaded: false, morphs: [], expressions: [], materials: [] };
+  if (!vrm) return { loaded: false, morphs: [], expressions: [], materials: [], generator: { available: true, currentCharacter: currentAvatarInput } };
   const morphs = new Set();
   const materials = new Set();
   vrm.scene.traverse(obj => {
@@ -622,7 +718,7 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort() };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Signal ready

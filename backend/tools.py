@@ -7299,16 +7299,19 @@ def companion_control_tool(*, action: str = "status", command: str = "", argumen
         from gc_companion_adapter import status as gc_status
         active = gc_status()
         if active and active.get("connected"):
+            active["infliction"] = {"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), "capabilities": bridge.capabilities}
             return json.dumps(active, ensure_ascii=False)
         return json.dumps({"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities}, ensure_ascii=False)
     elif action == "command":
-        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"}:
+        if command not in {"avatar.set", "avatar.generate", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"}:
             return "Unbekannter Companion-Befehl."
-        from gc_companion_adapter import command as gc_command
-        forwarded = gc_command(command, arguments or {})
-        if forwarded is not None:
-            return json.dumps(forwarded, ensure_ascii=False)
-        return json.dumps(bridge.submit(command, arguments or {}, 20.0), ensure_ascii=False)
+        if command != "avatar.generate":
+            from gc_companion_adapter import command as gc_command
+            forwarded = gc_command(command, arguments or {})
+            if forwarded is not None:
+                return json.dumps(forwarded, ensure_ascii=False)
+        timeout = 240.0 if command == "avatar.generate" else 20.0
+        return json.dumps(bridge.submit(command, arguments or {}, timeout), ensure_ascii=False)
     else:
         return "action muss status oder command sein."
 
@@ -7318,13 +7321,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "companion_control",
-            "description": "Steuert den aktiven Companion: GustavosCompanion Unity, wenn verbunden, sonst den eingebetteten Infliction VRM-Viewer. Zuerst status abrufen und nur gemeldete capabilities verwenden. avatar.set lädt ein lokales VRM/GC-Modell. avatar.customize verwendet exakte gemeldete Morph-Namen (-1..1) und Materialien (#RRGGBB); avatar.outfit nutzt gemeldete Outfitgruppen. avatar.learn_motion speichert eine beschriebene oder aus geordneten Referenzbildern abgeleitete zeitliche Humanoid-Keyframebewegung; avatar.play_motion spielt sie ab. avatar.pose spielt eine GC-Pose ab, avatar.scene wechselt GC-Szenen, avatar.emotion setzt den Ausdruck. avatar.desktop_mode schaltet den Companion-Desktopmodus.",
+            "description": "Steuert den Desktop Companion in Infliction oder GustavosCompanion. Zuerst status abrufen. avatar.generate erzeugt im Infliction-Viewer ein rigged 3D-Modell aus Ara3D-Parametern; arguments.character kann ein Ara3D preset string, ein CharacterInput-Objekt oder ein partielles params-Objekt mit zu ändernden Feldern sein. Übersetze Beschreibung und Referenzbilder in passende Ara3D-Schemawerte und erhalte unveränderte Felder aus capabilities.generator.currentCharacter (bei aktivem GC unter status.infliction.capabilities.generator). Optional arguments.options für Ara3D-Generierungsoptionen. avatar.set lädt VRM/GLB; avatar.customize setzt gemeldete Morphs/Materialien; avatar.outfit wechselt vorhandene Outfitgruppen; avatar.learn_motion speichert Bewegungen; avatar.play_motion spielt sie ab; avatar.desktop_mode schaltet das Desktopoverlay.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["status", "command"]},
-                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]},
-                    "arguments": {"type": "object", "description": "avatar.set: lokaler Pfad zu VRM/GC-Modell. avatar.customize: exakte capabilities.morphs-Namen → Werte -1..1; capabilities.materials → #RRGGBB. avatar.outfit: exakter gemeldeter Outfitname. avatar.learn_motion: name, description und 2–10 zeitliche Frames mit Humanoid bones. avatar.play_motion: gespeicherter Bewegungsname. avatar.pose: GC-Posenname; avatar.scene: GC-Szenenname. avatar.desktop_mode: enabled true/false. avatar.emotion: unterstützter Gesichtsausdruck."}
+                    "command": {"type": "string", "enum": ["avatar.set", "avatar.generate", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]},
+                    "arguments": {"type": "object", "description": "avatar.generate: character ist ein Ara3D preset string oder gültiges CharacterInput-/params-Objekt aus dem Ara3D character schema; capabilities.generator.currentCharacter hält den aktuellen Stand. avatar.set: lokaler Pfad zu VRM/GLB/GC-Modell. avatar.customize: gemeldete Morph-Namen → Werte -1..1 und Materialien → #RRGGBB. avatar.outfit: gemeldeter Outfitname. avatar.learn_motion: name, description und 2–10 zeitliche Frames mit Humanoid bones. avatar.play_motion: Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: Gesichtsausdruck."}
                 },
                 "required": ["action"]
             }
