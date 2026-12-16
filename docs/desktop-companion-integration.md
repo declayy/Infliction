@@ -42,8 +42,8 @@ Infliction is the desktop work surface and orchestration layer; GustavosCompanio
 
 ### Local model profiles
 
-- The llama.cpp settings now provide direct profiles for the user's Qwen4 35B A3B Abliterated UD Q3 K XL and Gemma4 12B QAT Uncensored Balanced Q4 K M GGUF files under `F:\AIModels`, including each profile's matching vision projector. Selecting a profile fills in the model and projector paths; both use llama.cpp tool calling for companion actions.
-- The Qwen profile requests llama.cpp's built-in `draft-mtp` speculative decoding with a maximum of three draft tokens. The backend validates the option and refuses it if the selected server build does not expose the corresponding CLI flag. Gemma starts without speculative decoding. These profiles use one llama-server at a time; switching model stops the active server before loading the selected model.
+- The llama.cpp settings provide direct profiles for the user's Qwen4 35B A3B Abliterated UD Q3 K XL and Gemma4 12B QAT Uncensored Balanced Q4 K M GGUF files under `C:\AIModels`, including each profile's matching vision projector. The llama-server executable remains under `F:\AIModels\llama.cpp\b13357`. Selecting a profile fills in the model and projector paths; both use llama.cpp tool calling for companion actions. The original model files on `F:` are left in place.
+- The Qwen profile requests llama.cpp's built-in `draft-mtp` speculative decoding with a maximum of three draft tokens. The backend validates the option and refuses it if the selected server build does not expose the corresponding CLI flag. Gemma starts without speculative decoding. These profiles use one llama-server at a time; when the selected profile differs from the model already running in Infliction's llama.cpp runtime, Infliction stops that runtime and starts the selected profile.
 - The runtime binary is installed under `F:\AIModels\llama.cpp\b13357`. Qwen's two model shards together exceed the machine's 12 GiB VRAM, so llama.cpp's automatic layer fitting must leave some weights in system memory. Gemma is the smaller alternative. The profile defaults are operational starting points, not a guarantee of a particular generation speed or image-vision quality.
 
 ### Prompt-driven avatar generation slice
@@ -65,7 +65,7 @@ Infliction is the desktop work surface and orchestration layer; GustavosCompanio
 - The viewer stores learned motion keyframes in IndexedDB (with the prior localStorage library as fallback) and interpolates named humanoid bone rotations. The agent can turn ordered image/video references into 2–10 keyframes; each frame may also carry cumulative root translation from the first frame in avatar-height fractions, which the viewer maps to the active model's Hips position. The renderer acknowledges `avatar.learn_motion` only after persistence succeeds and updates the capability list before the agent can issue a follow-up play command. This is model-mediated pose estimation from visual references, not a dedicated pose-estimation/Mocap model or a trained motion model.
 - The Companion Studio can import local BVH motion-capture files with Three.js r168's BVHLoader. It samples clips up to 60 seconds at up to 24 frames per second (120 poses), maps common BVH bone names to VRM Humanoid names, stores the motion in the same local library, and makes it available to `avatar.play_motion` by name. BVH rotations remain quaternions and are composed with the avatar's captured starting pose, avoiding Euler-axis addition artifacts. Root translation is sampled relative to the first frame and scaled by source-to-avatar height onto the avatar's Hips node; the starting position is restored when playback ends. Mapping assumes BVH and VRM local bone axes are sufficiently aligned, so clips with different coordinate conventions still need explicit retarget calibration. BVH import is a separate motion-file path; sampled video frames can also be interpreted by a vision-capable agent into lower-fidelity keyframes as described above.
 - When both runtimes are available, GC is the initial default. A successful `avatar.set` or `avatar.generate` selects the runtime that loaded the avatar; subsequent shared commands follow that selection. GLB, generated avatars and root-motion clips use Infliction, while Unity bundles use GC. A locally stored motion or garment target can also route to the embedded viewer by capability. `status` reports `activeRuntime` and both capability sets. GC-only pose/scene commands require the GC avatar to be active.
-- The overlay's browser speech input depends on the SpeechRecognition API exposed by the packaged Chromium build and needs runtime verification. No build or interactive app run was performed for this code change.
+- The overlay's browser speech input depends on the SpeechRecognition API exposed by the packaged Chromium build. Packaged speech input still needs an end-to-end runtime check.
 - Infliction's chat vision request now accepts ordered batches of up to 8 reference images (32 MiB combined), enabling a prompt to describe motion across selected frames before the agent produces the bounded keyframe sequence.
 - The Companion Studio and desktop overlay also accept local MP4, WebM and QuickTime clips up to 64 MiB/120 seconds. The renderer samples up to eight frames, scales them to at most 1280×720, and sends them through the same local-only vision flow. Images and clips selected together are queued sequentially to preserve frame order; reservation counters are released per clip even when decoding fails. This is visual reference support, not a dedicated pose-estimation/Mocap model.
 
@@ -198,10 +198,9 @@ The current bridge deliberately has no browser CORS support and binds only to lo
 - Prompt changes can manipulate every blend shape and material category exposed by the active VRM/DAZ model. A prompt cannot invent new mesh topology or morph targets absent from that model. Truly arbitrary generated anatomy/clothing still needs a procedural/generative 3D authoring pipeline and compatible rigging.
 - Clothing changes are effective when the loaded model has separately named garment meshes recognized by GC's `OutfitController`. A single combined VRM mesh with no clothing variants cannot switch garments by itself.
 - Prompt- and image-driven movements are saved as named, timed Humanoid keyframe sequences. Root motion, foot locking, physics contacts, and motion capture fidelity still require a dedicated animation/IK pipeline.
-- Compact always-on-top avatar mode is implemented inside GC. A transparent cutout window and a live Unity viewport rendered inside Infliction remain future work; Unity's current HwndHost renderer uses a rectangular native window.
+- Infliction already provides a per-pixel-transparent, always-on-top Electron overlay with the embedded VRM/GLB viewer, prompt and voice controls. Embedding GC's native Unity viewport directly inside Infliction remains future work; GC's current WPF host displays Unity in a rectangular native window.
 - GC routing requires the WPF app and Unity player to be running. Infliction can now launch a selected GC WPF executable, but it does not yet build or package the Unity/WPF runtime.
 - The Unreal directory in the checked-out GC repository contains source assets but no Unreal project code; the current usable runtime is WPF + Unity.
-- This code has not been built or run in this turn.
 
 ## Local pose capture
 
@@ -345,10 +344,11 @@ the background transparent.
 
 The default chat profile points to Qwen4. Select Gemma4 in the llama.cpp
 settings to use the second profile. The selected local profile starts on the
-first chat request when no llama.cpp server is running. An already running
-different model is left untouched; use the settings Start action to switch it.
-Model loading can require substantial RAM and time. The UI reports startup
-errors and keeps the unsent prompt available for retry.
+first chat request when no llama.cpp server is running. If Infliction's
+llama.cpp runtime is already serving the other profile, Infliction stops it
+before starting the selected profile. Model loading can require substantial
+RAM and time. The UI reports startup errors and keeps the unsent prompt
+available for retry.
 
 The Qwen4 profile runs the vision projector on CPU to conserve VRAM.
 The Gemma4 profile uses GPU offloading by default. Both can be changed
