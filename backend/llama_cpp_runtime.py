@@ -118,6 +118,35 @@ def _classify_runtime_failure(detail: str) -> str:
     return "out_of_memory" if any(marker in lowered for marker in memory_markers) else "process_exit"
 
 
+def _startup_progress_message(detail: str) -> str:
+    """Turn llama.cpp's changing startup log into a short, path-free UI status."""
+    lowered = str(detail or "").casefold()
+    if not lowered:
+        return "llama.cpp startet und bereitet das Modell vor …"
+    if any(marker in lowered for marker in (
+        "server is listening", "listening on", "server listening",
+    )):
+        return "Modell geladen. API-Schnittstelle wird bereitgestellt …"
+    if any(marker in lowered for marker in (
+        "llama_context", "kv self size", "kv cache size", "graph splits",
+        "compute buffer",
+    )):
+        return "Gewichte geladen. Kontextspeicher und Rechenpuffer werden eingerichtet …"
+    match = re.search(r"offloaded\s+(\d+)\s*/\s*(\d+)\s+layers", lowered)
+    if match:
+        done, total = match.groups()
+        if done == total:
+            return f"Gewichte geladen ({done}/{total} GPU-Layer). Initialisierung läuft …"
+        return f"Verteile Modellgewichte auf GPU und Arbeitsspeicher ({done}/{total} Layer) …"
+    if "offloading" in lowered and "layer" in lowered:
+        return "Verteile Modellgewichte auf GPU und Arbeitsspeicher …"
+    if any(marker in lowered for marker in (
+        "loading model tensors", "lazy read enabled", "enabling prefetch",
+    )):
+        return "Lade Modellgewichte vom Datenträger. Bei großen Modellen kann das einige Minuten dauern …"
+    return "llama.cpp initialisiert das Modell. Der Prozess läuft noch …"
+
+
 def _default_slot_save_path() -> Path:
     """Stabiler, app-eigener Ort für persistente llama.cpp-Slot-Caches."""
     from crypto import default_key_dir
@@ -944,6 +973,13 @@ class LlamaCppRuntime:
                 key: self._config[key] for key in ("model_id", "log_path") if key in self._config
             }
             log_value = self._config.get("log_path")
+            startup_progress = (
+                _startup_progress_message(_read_log_tail(
+                    Path(log_value), limit=65536,
+                    start_offset=self._log_offset,
+                ))
+                if running and isinstance(log_value, str) and log_value else None
+            )
             kv_cache = _parse_kv_cache_metrics(
                 _read_log_tail(
                     Path(log_value), limit=65536,
@@ -974,6 +1010,8 @@ class LlamaCppRuntime:
             result = {
                 "running": running,
                 "pid": getattr(process, "pid", None) if running else None,
+                **({"startup_progress": startup_progress}
+                   if startup_progress else {}),
                 "base_url": f"http://127.0.0.1:{self._config.get('port', 9931)}/v1" if running else None,
                 "reranking": bool(self._config.get("reranking")) if running else False,
                 **visible_config,

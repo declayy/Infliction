@@ -20,8 +20,8 @@ const LEGACY_DEFAULT_MODEL = "pdurlej/qwythos-9b-claude-mythos-5-1m:Q4_K_M";
 const LOCAL_LLAMA_PROFILES = {
   qwen4: {
     label: "Qwen4 35B A3B Abliterated UD Q3 K XL",
-    modelPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\UD-Q3_K_XL\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf",
-    mmprojPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\mmproj-BF16.gguf",
+    modelPath: "C:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\UD-Q3_K_XL\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf",
+    mmprojPath: "C:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\mmproj-BF16.gguf",
     mmprojOffload: false, context: 8192, specType: "draft-mtp", specDraftNMax: 3,
   },
   gemma4: {
@@ -159,6 +159,11 @@ try {
       state.settings.llamaCpp = { ...DEFAULT_LLAMA_CPP_SETTINGS };
     } else if (savedLlama.serverPath === "E:\\Models\\llama.cpp\\b12801\\llama-server.exe") {
       state.settings.llamaCpp.serverPath = DEFAULT_LLAMA_CPP_SETTINGS.serverPath;
+    }
+    const previousQwenPath = "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\UD-Q3_K_XL\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf";
+    if (savedLlama?.modelPath === previousQwenPath) {
+      state.settings.llamaCpp.modelPath = LOCAL_LLAMA_PROFILES.qwen4.modelPath;
+      state.settings.llamaCpp.mmprojPath = LOCAL_LLAMA_PROFILES.qwen4.mmprojPath;
     }
     if(savedLlama && typeof savedLlama==="object" && !Object.hasOwn(savedLlama,"mmprojOffload")) {
       state.settings.llamaCpp.mmprojOffload = savedLlama.modelPath === LOCAL_LLAMA_PROFILES.qwen4.modelPath ? false : true;
@@ -5119,6 +5124,7 @@ async function startLlamaCpp() {
       }),
     });
     const status = $("#llamaRuntimeStatus");
+    const startedAt = Date.now();
     const deadline = Date.now() + window.InflictionLocalModels.LOCAL_MODEL_START_TIMEOUT_MS;
     let runtime = result;
     while (Date.now() < deadline) {
@@ -5128,7 +5134,11 @@ async function startLlamaCpp() {
           : runtime.health_error || "llama-server wurde während des Ladens beendet.");
       }
       if (runtime.healthy) break;
-      status.textContent = `Modell lädt · PID ${runtime.pid} · Runtime beenden ist jederzeit möglich`;
+      const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      const elapsed = elapsedSeconds >= 60
+        ? `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")} Min.`
+        : `${elapsedSeconds} Sek.`;
+      status.textContent = `${runtime.startup_progress || "Modell lädt …"} (${elapsed}) · PID ${runtime.pid} · Runtime beenden ist jederzeit möglich`;
       await new Promise((resolve) => setTimeout(resolve, 1200));
       runtime = await api("/api/llama-cpp/status", { timeoutMs: 5000 });
     }

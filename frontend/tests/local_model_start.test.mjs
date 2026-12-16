@@ -30,6 +30,23 @@ test('starts selected model once and waits for readiness', async () => {
   assert.equal(calls.filter(([path])=>path.endsWith('/start')).length, 1);
   assert.equal(JSON.parse(calls[1][1].body).model_path, profile.modelPath);
 });
+
+test('shows the backend load phase while waiting for model readiness', async () => {
+  const notices = [];
+  let polls = 0, started = false;
+  const request = async path => {
+    if (path.endsWith('/start')) {
+      started = true;
+      return {running:true, healthy:false, model_id:id.slice('llama.cpp::'.length),
+        startup_progress:'Lade Modellgewichte vom Datenträger …'};
+    }
+    polls++;
+    return {running:started, healthy:polls > 1, model_id:id.slice('llama.cpp::'.length)};
+  };
+  assert.equal(await ensureLocalProfile({settings,profiles,request,notify:value=>notices.push(value),wait:async()=>{}}), true);
+  assert.match(notices.at(-1), /Datenträger/);
+  assert.match(notices.at(-1), /Sek\./);
+});
 test('does not replace another running server or silently accept a failed start', async () => {
   await assert.rejects(ensureLocalProfile({settings,profiles,request:async()=>({running:true,model_id:'other'})}), /anderes/);
   await assert.rejects(ensureLocalProfile({settings,profiles,request:async path=>

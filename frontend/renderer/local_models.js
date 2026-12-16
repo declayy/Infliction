@@ -40,9 +40,16 @@ async function ensureLocalProfile({settings, profiles, request, notify = () => {
     notify('Lokales Modell wird geladen …');
     runtime = await request('/api/llama-cpp/start', {method:'POST', timeoutMs:0, body:JSON.stringify(localStartPayload(settings.llamaCpp))});
   }
+  const startedAt = now();
+  const elapsedLabel = () => {
+    const elapsedSeconds = Math.max(0, Math.floor((now() - startedAt) / 1000));
+    const minutes = Math.floor(elapsedSeconds / 60);
+    const seconds = String(elapsedSeconds % 60).padStart(2, '0');
+    return minutes ? `${minutes}:${seconds} Min.` : `${seconds} Sek.`;
+  };
   const deadline = now() + LOCAL_MODEL_START_TIMEOUT_MS;
   while (!runtime.healthy && runtime.running && now() < deadline) {
-    notify('Lokales Modell lädt …');
+    notify(`${runtime.startup_progress || 'Lokales Modell lädt …'} (${elapsedLabel()})`);
     await wait(1200);
     runtime = await request('/api/llama-cpp/status');
   }

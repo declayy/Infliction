@@ -16,6 +16,7 @@ from llama_cpp_runtime import (
     LlamaCppRuntime, LlamaCppRuntimeError, _file_content_hashes,
     _parse_gpu_memory_csv, _parse_kv_cache_metrics, _parse_prompt_cache_metrics,
     _parse_slot_metrics, _prompt_cache_scope_fingerprint, _validate_slot_filename,
+    _startup_progress_message,
 )
 
 
@@ -1070,6 +1071,33 @@ llama_kv_cache: size = inf MiB, K (q8_0): 2.00 MiB, V (f16): 3.00 MiB
 
         self.assertEqual(status["failure_kind"], "process_exit")
         self.assertIn("unknown argument", status["failure_detail"])
+
+    def test_startup_progress_describes_model_loading_without_exposing_paths(self):
+        self.assertIn("Datenträger", _startup_progress_message(
+            "load_tensors: loading model tensors, this can take a while..."
+        ))
+        self.assertIn("42/42", _startup_progress_message(
+            "load_tensors: offloaded 42/42 layers to GPU"
+        ))
+        self.assertIn("Kontextspeicher", _startup_progress_message(
+            "llama_context: constructing context; KV self size = 1 GiB"
+        ))
+        self.assertIn("API-Schnittstelle", _startup_progress_message(
+            "main: server is listening on http://127.0.0.1:9931"
+        ))
+
+    def test_running_status_includes_startup_progress(self):
+        log_path = self.root / "llama.log"
+        log_path.write_text("load_tensors: loading model tensors...", encoding="utf-8")
+        process = Mock(pid=4242)
+        process.poll.return_value = None
+        self.runtime._process = process
+        self.runtime._config = {"model_id": "test-model", "log_path": str(log_path)}
+
+        status = self.runtime.status()
+
+        self.assertTrue(status["running"])
+        self.assertIn("Datenträger", status["startup_progress"])
 
 
 if __name__ == "__main__":
