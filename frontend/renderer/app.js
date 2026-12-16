@@ -2608,6 +2608,7 @@ async function sendMessage(options = {}) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message: messageText,
+        companion: options.companionVoice === true,
         images: images.map((image) => ({ mime_type: image.mimeType, data: image.data })),
         history: state.history.slice(0, -1),
         project_id: proj.id,

@@ -8197,6 +8197,7 @@ def _claims_missing_source_access(text: str) -> bool:
 _SELF_REVIEW_FEEDBACK_MARKER = "SELF-REVIEW-FEEDBACK (verifiziert):"
 
 _INJECTED_SYSTEM_MARKERS = (
+    "\n\nCOMPANION-MEMORY-KONTEXT:",
     "LOKALE WINDOWS-WISSENSDATENBANK (vorab abgerufen; quellenbelegte Referenzen):",
     "LOKALE CODING-WISSENSBASIS (vorab abgerufen; quellenbelegte Referenzen):",
     "GESPEICHERTES RECHERCHEWISSEN (fruehere, quellengebundene Funde):",
@@ -10973,6 +10974,8 @@ class Agent:
                         include_test_runner = False
                         break
         names: set[str] = set()
+        if getattr(self, "companion_session", False):
+            names.add("companion_control")
         names.update(_platform_tools_for_task(text))
         raw_task = str(task or self.current_task or "")
         if re.search(r"(?im)^SLASH-BEFEHL /goal\b", raw_task):
@@ -11300,6 +11303,8 @@ class Agent:
         if any(marker in text for marker in (
                 "checkpoint", "snapshot", "sicherungspunkt")):
             names.add("checkpoint_tool")
+        if any(marker in text for marker in ("companion", "avatar", "merk dir", "merke dir", "remember")):
+            names.add("companion_control")
         if any(marker in text for marker in (
                 "merke dir", "merk dir", "remember", "memory", "gedaechtnis",
                 "gedächtnis", "laufhistorie", "laufnotizen", "frühere läufe",
@@ -19647,6 +19652,9 @@ assert game.current_player == "X" and game.winner is None and not game.game_over
             # sonst sammeln sich ueber mehrere Nachrichten alte Auftraege an.
             system_content = _strip_injected_system_context(system_content)
             system_content += workspace_context + task_context
+            companion_context = getattr(self, "companion_memory_context", "")
+            if companion_context:
+                system_content += "\n\nCOMPANION-MEMORY-KONTEXT:\n" + companion_context
             if knowledge_context:
                 system_content += "\n\n" + knowledge_context
             if coding_knowledge_context:

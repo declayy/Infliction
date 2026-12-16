@@ -34,7 +34,7 @@ MUTATING_TOOLS = frozenset({
 })
 
 _ACTION_READ_ONLY = {
-    "companion_control": {"status"},
+    "companion_control": {"status", "schema", "memory_search"},
     "project_control": {"list", "knowledge_search", "knowledge_find", "recall",
                         "knowledge_list", "list_knowledge"},
     "plan_tool": {"status", "get"},

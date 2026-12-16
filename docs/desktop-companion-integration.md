@@ -498,3 +498,17 @@ when no bundled runtime is present. Staging refuses to overwrite an existing
 directory. Building GC itself requires .NET 10 and the Unity Editor with the
 project's packages. A real GC publish and packaged launch have not been
 verified in this environment.
+
+### Companion memory
+
+Studio and desktop prompts use a project-independent memory stored under the
+Infliction vault directory as `data/companion-memory.enc`. The existing vault
+encrypts the file. The agent can use `companion_control` with
+`action=memory_save` and `arguments.text`, an optional stable `key` and
+`pinned`. Use `memory_search` to list or find entries and `memory_delete`
+with the key to remove one. Saving is requested explicitly in the companion
+instructions. Relevant keyword matches and pinned entries are supplied to
+companion sessions. The selected model receives recalled facts, including
+when a remote provider is selected. Recall is lexical and may miss synonyms.
+Memory context is stripped from stored system messages. Explicit tool results
+can remain in the project's chat history.
