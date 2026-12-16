@@ -39,11 +39,13 @@ Infliction is the desktop work surface and orchestration layer; GustavosCompanio
 
 - The Companion sidebar embeds GC's VRM WebGL viewer and its vendored Three.js/three-vrm modules. It no longer needs a running GC process to display a selected `.vrm`.
 - Electron opens VRM files through a filtered native picker, persists the selected path under the app's user-data folder, and reloads it when the IDE or desktop overlay opens. The file stays local.
+- Infliction includes GC's existing `yuki.vrm` as a first-run fallback model; the user's own selected VRM takes precedence. A local GLB inspection found face/body/hair meshes, 50+ facial morphs, named clothing materials, and a VRM 1.0 extension in that file. The supplied Live3D WebP remains an image reference, not a rigged model file.
 - The desktop view is a frameless transparent, always-on-top BrowserWindow. It shows the avatar with a compact top control strip, prompt input, image picker, microphone input, and a return-to-IDE button. Prompt and voice input use Infliction's existing agent/model route.
 - The backend has an in-process request/ack queue so the existing `companion_control` agent tool can address the embedded viewer. Implemented commands cover VRM switching, expression presets, actual model morph targets and material names, saved keyframe motions, and desktop mode.
-- The viewer reports the morph, expression, and material names it finds in the loaded model. This is the real boundary of appearance edits today: body shape can only change where the selected VRM supplies matching blend shapes; colors can only change on its materials. This slice does not generate new mesh topology or implement outfit-mesh switching.
+- The viewer reports the morph, expression, material, and name-detected outfit groups it finds in the loaded model. This is the real boundary of appearance edits today: body shape can only change where the selected VRM supplies matching blend shapes; colors can only change on its materials; outfits switch only when the VRM carries separate, appropriately named clothing meshes. This slice does not generate new mesh topology.
 - The viewer stores learned motion keyframes in local browser storage and interpolates named humanoid bone rotations. It accepts keyframes produced by the agent; this first slice does not itself extract motion from a multi-frame video or train a motion model.
 - The overlay's browser speech input depends on the SpeechRecognition API exposed by the packaged Chromium build and needs runtime verification. No build or interactive app run was performed for this code change.
+- Infliction's chat vision request now accepts ordered batches of up to 8 reference images (32 MiB combined), enabling a prompt to describe motion across selected frames before the agent produces the bounded keyframe sequence.
 
 ## Source-level feature notes
 

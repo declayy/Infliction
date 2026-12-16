@@ -127,12 +127,12 @@
           <span>Desktop Companion</span>
           <div class="panel-actions"><button id="companionOpenAvatar" title="VRM-Avatar öffnen">Avatar öffnen</button><button id="companionDesktopMode" title="Nur den Avatar auf dem Desktop anzeigen">Desktop-Modus</button><button id="companionOverlayReturn" title="Zur IDE zurückkehren">Zur IDE</button><button id="companionRefresh" title="Verbindungsstatus aktualisieren">&#8635;</button></div>
         </div>
-        <div class="companion-overlay-controls"><input id="companionOverlayPrompt" type="text" placeholder="Companion per Prompt steuern …"/><button id="companionOverlayImage" title="Referenzbild auswählen">Bild</button><input id="companionOverlayImageFile" type="file" accept="image/png,image/jpeg,image/webp" hidden/><button id="companionOverlaySend" title="Prompt senden">Senden</button><button id="companionOverlayVoice" title="Sprachbefehl aufnehmen">🎙</button></div>
+        <div class="companion-overlay-controls"><input id="companionOverlayPrompt" type="text" placeholder="Companion per Prompt steuern …"/><button id="companionOverlayImage" title="Ein oder mehrere Referenzbilder auswählen">Bilder</button><input id="companionOverlayImageFile" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden/><button id="companionOverlaySend" title="Prompt senden">Senden</button><button id="companionOverlayVoice" title="Sprachbefehl aufnehmen">🎙</button></div>
         <div class="companion-card">
           <div class="companion-mark" aria-hidden="true">✦</div>
           <div><strong>Infliction Companion</strong><div id="companionStatus" class="companion-status">3D-Viewer wird geladen…</div></div>
         </div>
-        <div class="companion-stage"><iframe id="companionViewer" src="/companion/companion_viewer.html" title="3D Companion Avatar" allow="autoplay"></iframe><div class="companion-stage-label" id="companionAvatarLabel">VRM-Modell per „Avatar öffnen“ laden</div></div>
+        <div class="companion-stage"><iframe id="companionViewer" src="/companion/companion_viewer.html" title="3D Companion Avatar" allow="autoplay"></iframe><div class="companion-stage-label" id="companionAvatarLabel">Lade eingebautes GC-Startmodell …</div></div>
         <div class="companion-prompt-card">
           <div class="companion-prompt-title">Steuerung per Prompt und Stimme</div>
           <p>Beschreibe im Agent-Chat, wie dein Companion aussehen oder reagieren soll. Infliction prüft die Fähigkeiten des aktiven Modells und wendet passende Änderungen an.</p>

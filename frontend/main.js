@@ -2,7 +2,7 @@
  * INFLICTION - Electron Hauptprozess
  * Startet das Python-Backend und öffnet das Editor-Fenster.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, session } = require("electron");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -345,10 +345,28 @@ ipcMain.handle("shell:openExternal", (_e, url) => openExternalSafe(url));
 if (hasInstanceLock) app.whenReady().then(async () => {
   BACKEND_PORT = await resolveBackendPort();
   BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    let trustedAppOrigin = false;
+    try { trustedAppOrigin = new URL(webContents.getURL()).origin === BACKEND_URL; } catch (_) {}
+    const audioOnly = Array.isArray(details?.mediaTypes) && details.mediaTypes.includes("audio") && !details.mediaTypes.includes("video");
+    callback(permission === "media" && trustedAppOrigin && audioOnly);
+  });
   try {
     const saved = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "companion-model.json"), "utf8"));
     if (typeof saved.path === "string" && path.extname(saved.path).toLowerCase() === ".vrm") avatarModelPath = saved.path;
   } catch (_) { /* no saved avatar */ }
+  try { if (!avatarModelPath || !(await fs.promises.stat(avatarModelPath)).isFile()) avatarModelPath = null; }
+  catch (_) { avatarModelPath = null; }
+  if (!avatarModelPath) {
+    const bundledAvatar = path.join(__dirname, "renderer", "companion", "models", "yuki.vrm");
+    if (fs.existsSync(bundledAvatar)) avatarModelPath = bundledAvatar;
+  }
+  try { if (!avatarModelPath || !(await fs.promises.stat(avatarModelPath)).isFile()) avatarModelPath = null; }
+  catch (_) { avatarModelPath = null; }
+  if (!avatarModelPath) {
+    const bundledAvatar = path.join(__dirname, "renderer", "companion", "models", "yuki.vrm");
+    if (fs.existsSync(bundledAvatar)) avatarModelPath = bundledAvatar;
+  }
   if (process.platform === "win32") app.setAppUserModelId("com.infliction.desktop");
   startBackend();
   createWindow();

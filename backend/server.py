@@ -41,7 +41,7 @@ from worker_memory_monitor import WORKER_MEMORY_MONITOR
 from memory_pressure import handle_memory_pressure, install_default_pressure_handler
 from tools import BINARY_TEXT_WRITE_SUFFIXES, ToolError, Workspace, children, run_tool, tree
 from schema_validation import validate_schema_definition
-from vision import image_mime_from_base64, is_local_runtime, validate_image
+from vision import MAX_IMAGE_BASE64, image_mime_from_base64, is_local_runtime, validate_image
 
 # --------------------------------------------------------------- Config
 def _frozen() -> bool:
@@ -70,6 +70,8 @@ MAX_EDITOR_WRITE_CHARS = 32 * 1024 * 1024
 MAX_CHAT_HISTORY_MESSAGES = 400
 MAX_CHAT_HISTORY_BYTES = 6_000_000
 MAX_VALIDATED_HISTORY_IMAGES = 2
+MAX_CHAT_IMAGE_COUNT = 8
+MAX_CHAT_IMAGE_BASE64 = 4 * ((32 * 1024 * 1024 + 2) // 3)
 MAX_LAST_EVENT_ID_DIGITS = 20
 
 app = FastAPI(title="Infliction", version="1.0.0")
@@ -256,21 +258,25 @@ def _normalized_history(
     for index in image_indices:
         item = bounded[index]
         images = item.get("images")
-        if not isinstance(images, list) or len(images) != 1:
-            raise HTTPException(400, "Pro gespeicherter Nachricht ist genau ein Bild erlaubt.")
+        if (not isinstance(images, list) or not 1 <= len(images) <= MAX_CHAT_IMAGE_COUNT
+                or not all(isinstance(image, str) and len(image) <= MAX_IMAGE_BASE64 for image in images)
+                or sum(len(image) for image in images) > MAX_CHAT_IMAGE_BASE64):
+            raise HTTPException(400, "Eine gespeicherte Bildnachricht muss 1 bis 8 gültige Bilder mit höchstens 32 MiB Gesamtgröße enthalten.")
         if index not in validate:
             # Aeltere Bilder bleiben im Verlauf, werden aber nicht erneut
             # dekodiert; fit_context entfernt sie aus dem Modellkontext.
             continue
-        mime_type = image_mime_from_base64(images[0])
-        if not mime_type:
-            raise HTTPException(400, "Ein gespeichertes Bild ist ungültig oder zu groß.")
-        try:
-            normalized = validate_image(images[0], mime_type)
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
         item = dict(item)
-        item["images"] = [normalized]
+        normalized = []
+        for encoded in images:
+            mime_type = image_mime_from_base64(encoded)
+            if not mime_type:
+                raise HTTPException(400, "Ein gespeichertes Bild ist ungültig oder zu groß.")
+            try:
+                normalized.append(validate_image(encoded, mime_type))
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+        item["images"] = normalized
         bounded[index] = item
     return bounded, bool(image_indices)
 
@@ -278,14 +284,14 @@ def _normalized_history(
 # ------------------------------------------------------------- Models
 class ImageInput(BaseModel):
     mime_type: str
-    data: str
+    data: str = Field(..., max_length=MAX_IMAGE_BASE64)
 
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=100_000)
     project_id: str | None = None
     history: list[dict[str, Any]] = Field(default_factory=list)
-    images: list[ImageInput] = Field(default_factory=list, max_length=1)
+    images: list[ImageInput] = Field(default_factory=list, max_length=MAX_CHAT_IMAGE_COUNT)
     output_schema: dict[str, Any] | None = None
     model: str | None = None
     offline_inference: bool = False
@@ -633,7 +639,7 @@ class McpElicitationDecisionReq(BaseModel):
 
 class CompanionCommandReq(BaseModel):
     model_config = {"extra": "forbid"}
-    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion"]
+    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"]
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -670,7 +676,7 @@ async def companion_command(request: CompanionCommandReq) -> dict[str, Any]:
 @app.get("/api/companion/renderer/next")
 async def companion_renderer_next() -> dict[str, Any]:
     try:
-        return await asyncio.to_thread(companion_bridge.pending.get, True, 1.0)
+        return await asyncio.to_thread(companion_bridge.next_command, 1.0)
     except Exception:
         return {"id": "", "command": "", "arguments": {}}
 
@@ -1508,6 +1514,8 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
     image_payloads: list[str] = []
     if req.images:
+        if sum(len(image.data) for image in req.images) > MAX_CHAT_IMAGE_BASE64:
+            raise HTTPException(413, "Die Referenzbilder überschreiten zusammen 32 MiB.")
         if not await _model_supports_local_vision(req.model or DEFAULT_MODEL):
             raise HTTPException(400, "Bildanalyse braucht ein freigegebenes lokales Modell mit Vision-Unterstützung.")
         try:

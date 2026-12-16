@@ -61,7 +61,9 @@ const state = {
     outputSchemaText: "",
   },
   history: [],
-  pendingImage: null,
+  pendingImages: [],
+  pendingImageBytes: 0,
+  pendingImageGeneration: 0,
 };
 
 let quickOpenFiles = [];
@@ -2180,36 +2182,53 @@ async function clearChatHistory() {
 }
 
 function renderPendingImage() {
-  const image = state.pendingImage;
-  $("#imageAttachment").classList.toggle("hidden", !image);
-  if (!image) {
+  const images = state.pendingImages || [];
+  $("#imageAttachment").classList.toggle("hidden", !images.length);
+  if (!images.length) {
     $("#imagePreview").removeAttribute("src");
     $("#imageName").textContent = "";
     return;
   }
+  const image = images[0];
   $("#imagePreview").src = image.dataUrl;
-  $("#imageName").textContent = image.name;
+  $("#imageName").textContent = images.length === 1 ? image.name : `${images.length} Referenzbilder: ${images.map((item) => item.name).join(", ")}`;
 }
 
-function loadImageFile(file) {
+function loadImageFile(file, order = state.pendingImages.length) {
   const allowed = new Set(["image/png", "image/jpeg", "image/webp"]);
   if (!allowed.has(file.type) || file.size > 8 * 1024 * 1024) {
     setStatus("Nur PNG, JPEG oder WebP bis 8 MiB werden unterstützt.");
     return;
   }
+  if (state.pendingImages.length + (state.pendingImageLoads || 0) >= 8 || state.pendingImageBytes + file.size > 32 * 1024 * 1024) {
+    setStatus("Bis zu 8 Referenzbilder mit zusammen höchstens 32 MiB werden unterstützt.");
+    return;
+  }
+  state.pendingImageLoads = (state.pendingImageLoads || 0) + 1;
+  state.pendingImageBytes += file.size;
+  const generation = state.pendingImageGeneration;
   const reader = new FileReader();
   reader.onload = () => {
+    if (generation !== state.pendingImageGeneration) return;
+    state.pendingImageLoads = Math.max(0, (state.pendingImageLoads || 1) - 1);
     const dataUrl = String(reader.result || "");
     const data = dataUrl.slice(dataUrl.indexOf(",") + 1);
     if (!data || data.length > 11_184_812) {
+      state.pendingImageBytes = Math.max(0, state.pendingImageBytes - file.size);
       setStatus("Das Bild ist ungültig oder zu groß.");
       return;
     }
-    state.pendingImage = { name: file.name, mimeType: file.type, data, dataUrl };
+    state.pendingImages.push({ name: file.name, mimeType: file.type, data, dataUrl, size: file.size, order });
+    state.pendingImages.sort((a, b) => a.order - b.order);
     renderPendingImage();
     setStatus("Bild angehängt. Es wird ausschließlich lokal analysiert.");
   };
-  reader.onerror = () => setStatus("Bild konnte nicht gelesen werden.");
+  reader.onerror = () => {
+    if (generation !== state.pendingImageGeneration) return;
+    state.pendingImageLoads = Math.max(0, (state.pendingImageLoads || 1) - 1);
+    state.pendingImageBytes = Math.max(0, state.pendingImageBytes - file.size);
+    setStatus("Bild konnte nicht gelesen werden.");
+  };
   reader.readAsDataURL(file);
 }
 
@@ -2217,8 +2236,9 @@ async function sendMessage() {
   const input = $("#input");
   hideSlashMenu();
   const text = input.value.trim();
-  const image = state.pendingImage;
-  if (!text && !image) return;
+  const images = state.pendingImages || [];
+  if (state.pendingImageLoads) { setStatus("Warte, bis die Referenzbilder eingelesen sind."); return; }
+  if (!text && !images.length) return;
   let outputSchema = null;
   const schemaText = String(state.settings.outputSchemaText || "").trim();
   if (schemaText) {
@@ -2235,7 +2255,9 @@ async function sendMessage() {
       return;
     }
   }
-  const messageText = text || "Analysiere das angehängte Bild.";
+  const messageText = text
+    ? (images.length > 1 ? `${text}\n\nDie angehängten Referenzbilder sind in der ausgewählten Reihenfolge nummeriert; nutze diese Reihenfolge für den Bewegungsablauf.` : text)
+    : (images.length > 1 ? "Analysiere die angehängten Referenzbilder in der angegebenen Reihenfolge." : "Analysiere das angehängte Bild.");
   if (state.transitioning) {
     setStatus("Bitte warte, bis der Wechsel abgeschlossen ist.");
     return;
@@ -2255,12 +2277,15 @@ async function sendMessage() {
 
   input.value = "";
   autoGrow();
-  const imageMarkup = image ? `<img class="chat-image" src="${image.dataUrl}" alt="${escapeHtml(image.name)}">` : "";
+  const imageMarkup = images.map((image) => `<img class="chat-image" src="${image.dataUrl}" alt="${escapeHtml(image.name)}">`).join("");
   addMessage("user", escapeHtml(messageText).replace(/\n/g, "<br>") + imageMarkup);
   const userEntry = { role: "user", content: messageText };
-  if (image) userEntry.images = [image.data];
+  if (images.length) userEntry.images = images.map((image) => image.data);
   state.history.push(userEntry);
-  state.pendingImage = null;
+  state.pendingImages = [];
+  state.pendingImageBytes = 0;
+  state.pendingImageLoads = 0;
+  state.pendingImageGeneration += 1;
   renderPendingImage();
 
   state.busy = true;
@@ -2311,7 +2336,7 @@ async function sendMessage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message: messageText,
-        images: image ? [{ mime_type: image.mimeType, data: image.data }] : [],
+        images: images.map((image) => ({ mime_type: image.mimeType, data: image.data })),
         history: state.history.slice(0, -1),
         project_id: proj.id,
         model: state.settings.model,
@@ -5858,6 +5883,7 @@ async function refreshCompanionStatus() {
 
 let companionBlobUrl = null;
 let companionModelLoadRequested = false;
+let companionCapabilities = { loaded: false, morphs: [], materials: [], expressions: [], outfits: [], motions: [] };
 function sendCompanionCommand(command) {
   const frame = $("#companionViewer");
   if (!frame?.contentWindow) return false;
@@ -5898,12 +5924,14 @@ function handleCompanionViewerMessage(event) {
   const message = event.data;
   if (message?.channel !== "infliction-companion") return;
   if (message.event === "ready") {
+    companionCapabilities = message.capabilities || companionCapabilities;
     void refreshCompanionStatus();
     void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ viewerReady: true, loaded: false }) }).catch(() => {});
     void pollCompanionCommands();
     void loadSavedCompanionModel();
   }
   if (message.event === "vrmLoaded") {
+    companionCapabilities = message.capabilities || companionCapabilities;
     const status = $("#companionStatus");
     if (status) { status.textContent = "Avatar aktiv · Morphs " + (message.capabilities?.morphs?.length ?? 0) + " · Materialien " + (message.capabilities?.materials?.length ?? 0); status.classList.add("online"); }
     $("#companionAvatarLabel").textContent = "";
@@ -5914,6 +5942,28 @@ function handleCompanionViewerMessage(event) {
     const status = $("#companionStatus");
     if (status) { status.textContent = `VRM konnte nicht geladen werden: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
   }
+}
+
+const COMPANION_BONES = new Set(["Hips","Spine","Chest","UpperChest","Neck","Head","LeftShoulder","RightShoulder","LeftUpperArm","RightUpperArm","LeftLowerArm","RightLowerArm","LeftHand","RightHand","LeftIndexDistal","LeftIndexIntermediate","LeftIndexProximal","RightIndexDistal","RightIndexIntermediate","RightIndexProximal","LeftThumbDistal","LeftThumbIntermediate","LeftThumbProximal","RightThumbDistal","RightThumbIntermediate","RightThumbProximal","LeftUpperLeg","RightUpperLeg","LeftLowerLeg","RightLowerLeg","LeftFoot","RightFoot","LeftToes","RightToes"]);
+function validateCompanionMotion(args) {
+  if (!companionCapabilities.loaded || !/^[A-Za-z0-9_-]{1,64}$/.test(String(args.name || ""))) return null;
+  if (!String(args.description || "").trim() || String(args.description).length > 400 || !Array.isArray(args.frames) || args.frames.length < 2 || args.frames.length > 10) return null;
+  let total = 0;
+  const frames = [];
+  for (const frame of args.frames) {
+    const duration = Number(frame?.duration);
+    if (!Number.isFinite(duration) || duration < 0.1 || duration > 10 || !Array.isArray(frame.bones) || frame.bones.length < 1 || frame.bones.length > 32) return null;
+    total += duration;
+    const bones = [];
+    for (const bone of frame.bones) {
+      const name = String(bone?.bone || "");
+      const x = Number(bone?.x), y = Number(bone?.y), z = Number(bone?.z);
+      if (!COMPANION_BONES.has(name) || ![x,y,z].every(Number.isFinite) || [x,y,z].some((value) => value < -180 || value > 180)) return null;
+      bones.push({ bone: name, x, y, z, blend: Math.max(0.05, Math.min(1.5, Number.isFinite(Number(bone.blend)) ? Number(bone.blend) : 0.5)) });
+    }
+    frames.push({ duration, bones });
+  }
+  return total <= 60 ? { name: String(args.name), description: String(args.description).trim(), frames } : null;
 }
 
 let companionVoiceRecognition = null;
@@ -5972,15 +6022,26 @@ async function pollCompanionCommands() {
           else result = false;
         } catch (error) { result = false; }
       } else if (task.command === "avatar.emotion") {
-        result = sendCompanionCommand({ cmd: "setEmotion", emotion: args.emotion });
+        const supported = new Set(["idle", "happy", "sad", "thinking", "surprised", "talking"]);
+        result = companionCapabilities.loaded && supported.has(String(args.emotion || "")) && sendCompanionCommand({ cmd: "setEmotion", emotion: args.emotion });
       } else if (task.command === "avatar.customize") {
-        if (args.morphs && typeof args.morphs === "object") sendCompanionCommand({ cmd: "setMorphs", morphs: args.morphs });
-        if (args.materials && typeof args.materials === "object") sendCompanionCommand({ cmd: "setMaterial", materials: args.materials });
-        result = !!(args.morphs || args.materials);
+        const morphs = args.morphs && typeof args.morphs === "object" ? args.morphs : {};
+        const materials = args.materials && typeof args.materials === "object" ? args.materials : {};
+        const morphNames = new Set((companionCapabilities.morphs || []).map((name) => name.toLowerCase()));
+        const materialNames = new Set((companionCapabilities.materials || []).map((name) => name.toLowerCase()));
+        const morphsValid = Object.entries(morphs).every(([name, value]) => morphNames.has(name.toLowerCase()) && typeof value === "number" && Number.isFinite(value) && value >= -1 && value <= 1);
+        const materialsValid = Object.entries(materials).every(([name, value]) => materialNames.has(name.toLowerCase()) && /^#[0-9a-f]{6}$/i.test(String(value)));
+        result = companionCapabilities.loaded && Object.keys(morphs).length + Object.keys(materials).length > 0 && morphsValid && materialsValid;
+        if (result && Object.keys(morphs).length) sendCompanionCommand({ cmd: "setMorphs", morphs });
+        if (result && Object.keys(materials).length) sendCompanionCommand({ cmd: "setMaterial", materials });
       } else if (task.command === "avatar.learn_motion") {
-        result = sendCompanionCommand({ cmd: "learnMotion", ...args });
+        const motion = validateCompanionMotion(args);
+        result = !!motion && sendCompanionCommand({ cmd: "learnMotion", ...motion });
       } else if (task.command === "avatar.play_motion") {
-        result = sendCompanionCommand({ cmd: "playMotion", name: args.name });
+        result = (companionCapabilities.motions || []).includes(String(args.name || "")) && sendCompanionCommand({ cmd: "playMotion", name: args.name });
+      } else if (task.command === "avatar.outfit") {
+        const supported = companionCapabilities.outfits || [];
+        result = supported.includes(String(args.outfit || "").toLowerCase()) && sendCompanionCommand({ cmd: "setOutfit", outfit: args.outfit });
       } else if (task.command === "avatar.desktop_mode") {
         result = true;
         afterAck = () => {
@@ -6523,11 +6584,10 @@ function bindUI() {
   $("#companionOverlaySend")?.addEventListener("click", sendCompanionOverlayPrompt);
   $("#companionOverlayImage")?.addEventListener("click", () => $("#companionOverlayImageFile")?.click());
   $("#companionOverlayImageFile")?.addEventListener("change", (event) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      loadImageFile(file);
-      $("#companionOverlayPrompt").placeholder = `Referenz: ${file.name} · Änderungswunsch …`;
-    }
+    const files = Array.from(event.target.files || []);
+    const startOrder = state.pendingImages.length + (state.pendingImageLoads || 0);
+    files.forEach((file, index) => loadImageFile(file, startOrder + index));
+    if (files.length) $("#companionOverlayPrompt").placeholder = `${files.length} Referenzbild(er) hinzugefügt · Änderungswunsch …`;
     event.target.value = "";
   });
   $("#companionOverlayPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter") sendCompanionOverlayPrompt(); });
@@ -6628,7 +6688,10 @@ function bindUI() {
     event.target.value = "";
   });
   $("#imageRemove").addEventListener("click", () => {
-    state.pendingImage = null;
+    state.pendingImages = [];
+    state.pendingImageBytes = 0;
+    state.pendingImageLoads = 0;
+    state.pendingImageGeneration += 1;
     renderPendingImage();
   });
   $("#input").addEventListener("input", (e) => {

@@ -57,6 +57,11 @@ import { GLTFLoader }    from './js/GLTFLoader.js';
 import { OrbitControls } from './js/OrbitControls.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
+function readStoredJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
+  catch (_) { return fallback; }
+}
+
 // ═══════════════════════════════════════════════════
 // Renderer
 // ═══════════════════════════════════════════════════
@@ -113,7 +118,11 @@ controls.update();
 // ═══════════════════════════════════════════════════
 // Character config (morphs + material colors)
 // ═══════════════════════════════════════════════════
-let characterConfig = null;
+let characterConfig = readStoredJson('inflictionCharacterConfig', null);
+
+function saveCharacterConfig() {
+  try { localStorage.setItem('inflictionCharacterConfig', JSON.stringify(characterConfig || {})); } catch (_) {}
+}
 
 const MAT_RULES = {
   skin:    ['skin','body','face','flesh'],
@@ -126,6 +135,78 @@ const MAT_RULES = {
   clothA:  ['cloth','outfit','top','shirt','dress','jacket'],
   clothB:  ['cloth2','outfit2','bottom','skirt','pant','trouser'],
 };
+
+const GARMENT_KEYWORDS = ['shirt','top','dress','onepiece','skirt','pant','trouser','bra','panty','underwear','lingerie','swimwear','bikini','jacket','coat','shoe','sock','boot','glove','hat','sport','gym','legging','pajama','pyjama','nightwear','formal','gown','suit','kimono','yukata','apron','stocking'];
+const OUTFIT_RULES = {
+  nude: { show:['body','skin','face','head','hair','eye','teeth','tongue','nail','genitalia','nipple','breast','buttock'], hide:['cloth','shirt','top','dress','onepiece','skirt','pant','trouser','bra','panty','underwear','lingerie','swimwear','bikini','jacket','coat','shoe','sock','boot','glove','hat'] },
+  casual: { show:['body','skin','face','head','hair','eye','teeth','tongue','nail','shirt','top','pant','trouser','shoe','sock'], hide:['bra','panty','underwear','lingerie','swimwear','bikini','dress','onepiece','skirt','jacket','coat','genitalia','nipple'] },
+  dress: { show:['body','skin','face','head','hair','eye','teeth','nail','dress','onepiece','shoe','bra','panty'], hide:['shirt','top','pant','trouser','jacket','coat','swimwear','bikini','genitalia','nipple'] },
+  lingerie: { show:['body','skin','face','head','hair','eye','teeth','nail','bra','panty','underwear','lingerie','stocking'], hide:['shirt','top','pant','trouser','dress','onepiece','skirt','jacket','coat','shoe','genitalia','nipple'] },
+  bikini: { show:['body','skin','face','head','hair','eye','teeth','nail','bikini','swimwear'], hide:['shirt','top','pant','trouser','dress','onepiece','skirt','jacket','coat','bra','panty','lingerie','genitalia','nipple'] },
+  swimwear: { show:['body','skin','face','head','hair','eye','teeth','nail','swimwear','bikini'], hide:['shirt','top','pant','trouser','dress','onepiece','jacket','coat','genitalia','nipple'] },
+  schoolgirl: { show:['body','skin','face','head','hair','eye','teeth','nail','skirt','shirt','top','sock','shoe','bra','panty'], hide:['pant','trouser','dress','onepiece','jacket','coat','swimwear','bikini','genitalia','nipple'] },
+  maid: { show:['body','skin','face','head','hair','eye','teeth','nail','dress','apron','sock','shoe','bra','panty'], hide:['shirt','pant','trouser','onepiece','jacket','coat','swimwear','bikini','genitalia','nipple'] },
+  nude_partial: { show:['body','skin','face','head','hair','eye','teeth','tongue','nail','panty','underwear'], hide:['shirt','top','pant','trouser','dress','onepiece','skirt','jacket','coat','bra','swimwear','genitalia'] },
+  sportswear: { show:['body','skin','face','head','hair','eye','teeth','nail','sport','gym','legging','top','shoe','sock','bra'], hide:['dress','onepiece','skirt','jacket','coat','pant','trouser','swimwear','bikini','genitalia','nipple'] },
+  pajamas: { show:['body','skin','face','head','hair','eye','teeth','nail','pajama','pyjama','nightwear','shirt','top','pant'], hide:['dress','onepiece','skirt','jacket','coat','swimwear','bikini','shoe','boot','genitalia','nipple'] },
+  formal: { show:['body','skin','face','head','hair','eye','teeth','nail','dress','formal','gown','suit','jacket','shoe','bra'], hide:['shirt','pant','trouser','swimwear','bikini','casual','genitalia','nipple'] },
+  kimono: { show:['body','skin','face','head','hair','eye','teeth','nail','kimono','yukata','obi','tabi','geta'], hide:['shirt','top','pant','trouser','dress','shoe','swimwear','bikini','jacket','coat','genitalia','nipple'] },
+};
+const OUTFIT_MARKERS = {
+  casual: ['shirt','top','pant','trouser','jacket','coat'],
+  dress: ['dress','onepiece','gown'],
+  lingerie: ['bra','panty','underwear','lingerie','stocking'],
+  bikini: ['bikini'],
+  swimwear: ['swimwear'],
+  schoolgirl: ['schoolgirl','sailor','uniform'],
+  maid: ['maid','apron'],
+  nude_partial: ['panty','underwear'],
+  sportswear: ['sport','gym','legging'],
+  pajamas: ['pajama','pyjama','nightwear'],
+  formal: ['formal','suit'],
+  kimono: ['kimono','yukata','obi','tabi','geta'],
+};
+let supportedOutfits = [];
+let selectedOutfit = localStorage.getItem('inflictionCompanionOutfit') || '';
+
+function discoverOutfits() {
+  const names = [];
+  vrm?.scene?.traverse(obj => {
+    if (!obj.isMesh) return;
+    names.push(String(obj.name || '').toLowerCase());
+    for (const material of (Array.isArray(obj.material) ? obj.material : [obj.material]))
+      if (material?.name) names.push(String(material.name).toLowerCase());
+  });
+  if (!names.some(name => GARMENT_KEYWORDS.some(keyword => name.includes(keyword)))) return [];
+  const found = Object.entries(OUTFIT_MARKERS)
+    .filter(([, markers]) => names.some(name => markers.some(marker => name.includes(marker))))
+    .map(([name]) => name);
+  return ['nude', ...new Set(found)];
+}
+
+function applyOutfit(name) {
+  const key = String(name || '').toLowerCase();
+  const rule = OUTFIT_RULES[key];
+  if (!rule || !supportedOutfits.includes(key) || !vrm) return false;
+  vrm.scene.traverse(obj => {
+    if (!obj.isMesh) return;
+    const meshName = String(obj.name || '').toLowerCase();
+    const show = rule.show.some(keyword => meshName.includes(keyword));
+    const hide = rule.hide.some(keyword => meshName.includes(keyword));
+    if (show || hide) obj.visible = show || !hide;
+    const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const material of materials) {
+      if (!material) continue;
+      const materialName = String(material.name || '').toLowerCase();
+      const materialShow = rule.show.some(keyword => materialName.includes(keyword));
+      const materialHide = rule.hide.some(keyword => materialName.includes(keyword));
+      if (materialShow || materialHide) material.visible = materialShow || !materialHide;
+    }
+  });
+  selectedOutfit = key;
+  localStorage.setItem('inflictionCompanionOutfit', key);
+  return true;
+}
 
 function applyMaterialColors(materials) {
   if (!vrm || !materials) return;
@@ -181,7 +262,7 @@ let blinkT      = 0;
 let isTalking   = false;
 let talkPhase   = 0;
 let activeMotion = null;
-const learnedMotions = JSON.parse(localStorage.getItem('inflictionCompanionMotions') || '{}');
+const learnedMotions = readStoredJson('inflictionCompanionMotions', {});
 
 // Emotion interpolation
 const emotionTargets  = {};
@@ -247,6 +328,8 @@ function loadVrm(url) {
 
       scene.add(loaded.scene);
       vrm = loaded;
+      supportedOutfits = discoverOutfits();
+      if (selectedOutfit && supportedOutfits.includes(selectedOutfit)) applyOutfit(selectedOutfit);
 
       // Apply saved character config (morphs + colors)
       if (characterConfig) applyCharacterConfig(characterConfig);
@@ -449,6 +532,7 @@ function handleHostCommand(msg) {
     case 'loadConfig':
       characterConfig = msg.config;
       applyCharacterConfig(msg.config);
+      saveCharacterConfig();
       break;
     case 'clearVrm':
       if (vrm) { scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); vrm = null; }
@@ -460,16 +544,23 @@ function handleHostCommand(msg) {
     case 'setMorphs': {
       const morphs = msg.morphs && typeof msg.morphs === 'object' ? msg.morphs : {};
       for (const [name, rawValue] of Object.entries(morphs)) {
-        const value = Math.max(0, Math.min(1, Number(rawValue)));
+        const value = Math.max(-1, Math.min(1, Number(rawValue)));
         if (!Number.isFinite(value)) continue;
         vrm?.scene?.traverse(obj => {
           if (obj.morphTargetDictionary && name in obj.morphTargetDictionary)
             obj.morphTargetInfluences[obj.morphTargetDictionary[name]] = value;
         });
         try { vrm?.expressionManager?.setValue(name, value); } catch (_) {}
+        characterConfig ||= {};
+        characterConfig.Morphs ||= {};
+        characterConfig.Morphs[name] = value;
       }
+      saveCharacterConfig();
       break;
     }
+    case 'setOutfit':
+      postToHost({ event: 'outfitChanged', ok: applyOutfit(msg.outfit), outfit: String(msg.outfit || '') });
+      break;
     case 'learnMotion': {
       const name = String(msg.name || '').trim().slice(0, 80);
       const frames = Array.isArray(msg.frames) ? msg.frames : [];
@@ -487,6 +578,10 @@ function handleHostCommand(msg) {
     case 'setMaterial': {
       const materials = msg.materials && typeof msg.materials === 'object' ? msg.materials : {};
       applyMaterialColors(materials);
+      characterConfig ||= {};
+      characterConfig.Materials ||= {};
+      Object.assign(characterConfig.Materials, materials);
+      saveCharacterConfig();
       break;
     }
     case 'setLight':
@@ -527,7 +622,7 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort() };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort() };
 }
 
 // Signal ready

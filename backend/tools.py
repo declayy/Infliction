@@ -7298,7 +7298,7 @@ def companion_control_tool(*, action: str = "status", command: str = "", argumen
     if action == "status":
         return json.dumps({"connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities}, ensure_ascii=False)
     elif action == "command":
-        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion"}:
+        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"}:
             return "Unbekannter Companion-Befehl."
         return json.dumps(bridge.submit(command, arguments or {}, 20.0), ensure_ascii=False)
     else:
@@ -7310,13 +7310,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "companion_control",
-            "description": "Steuert den in Infliction eingebetteten VRM-Avatar per Prompt: zuerst status abrufen und nur gemeldete capabilities verwenden. avatar.set lädt einen lokalen .vrm-Pfad. avatar.customize verwendet exakte capabilities.morphs-Namen mit Werten 0..1 und capabilities.materials-Namen mit #RRGGBB. avatar.learn_motion speichert eine beschriebene oder aus geordneten Referenzbildern abgeleitete Bewegung als 2–10 zeitliche Humanoid-Keyframes; avatar.play_motion spielt sie ab. avatar.emotion setzt einen unterstützten Gesichtsausdruck. avatar.desktop_mode true zeigt das transparente Avatarfenster mit Prompt-/Spracheingabe, false kehrt zur IDE zurück.",
+            "description": "Steuert den in Infliction eingebetteten VRM-Avatar per Prompt: zuerst status abrufen und nur gemeldete capabilities verwenden. avatar.set lädt einen lokalen .vrm-Pfad. avatar.customize verwendet exakte capabilities.morphs-Namen mit Werten -1..1 und capabilities.materials-Namen mit #RRGGBB. avatar.outfit darf nur einen tatsächlich gemeldeten capabilities.outfits-Eintrag verwenden; Outfitwechsel funktionieren nur mit erkannten separaten Kleidungsmeshes oder entsprechend benannten Materialgruppen. avatar.learn_motion speichert eine beschriebene oder aus geordneten Referenzbildern abgeleitete Bewegung als 2–10 zeitliche Humanoid-Keyframes; avatar.play_motion spielt sie ab. avatar.emotion setzt einen unterstützten Gesichtsausdruck. avatar.desktop_mode true zeigt das transparente Avatarfenster mit Prompt-/Spracheingabe, false kehrt zur IDE zurück.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["status", "command"]},
-                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion"]},
-                    "arguments": {"type": "object", "description": "avatar.set: lokaler Pfad zu .vrm. avatar.customize: morphs = exakte capabilities.morphs-Namen → Werte 0..1; materials = exakte capabilities.materials-Namen → #RRGGBB. avatar.learn_motion: name, description und frames als zeitlich geordnetes Array (2–10 Einträge mit duration und bones[{bone,x,y,z,blend}]); Winkel -180..180. avatar.play_motion: gespeicherter Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: unterstützter Gesichtsausdruck."}
+                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"]},
+                    "arguments": {"type": "object", "description": "avatar.set: lokaler Pfad zu .vrm. avatar.customize: morphs = exakte capabilities.morphs-Namen → Werte -1..1; materials = exakte capabilities.materials-Namen → #RRGGBB. avatar.outfit: exakter gemeldeter capabilities.outfits-Name. avatar.learn_motion: name, description und frames als zeitlich geordnetes Array (2–10 Einträge mit duration und bones[{bone,x,y,z,blend}]); Winkel -180..180. avatar.play_motion: gespeicherter Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: unterstützter Gesichtsausdruck."}
                 },
                 "required": ["action"]
             }
