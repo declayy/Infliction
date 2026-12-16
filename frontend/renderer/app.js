@@ -2287,7 +2287,40 @@ function loadImageFile(file, order = state.pendingImages.length, referenceTime =
 }
 
 let referenceShapePending = false;
+async function suggestAvatarSculpt(images) {
+  const requestId = "sculpt-reference-" + Date.now();
+  const current = await new Promise(resolve => {
+    const timer = window.setTimeout(() => { pendingSculptMeasurements.delete(requestId); resolve(null); }, 20000);
+    pendingSculptMeasurements.set(requestId, value => { window.clearTimeout(timer); resolve(value); });
+    if (!sendCompanionCommand({cmd:"measureSculpt", requestId})) {
+      window.clearTimeout(timer); pendingSculptMeasurements.delete(requestId); resolve(null);
+    }
+  });
+  if (!current) throw new Error("Avatar-Proportionen konnten nicht erfasst werden.");
+  const { analyzeSculptImages, sculptFromMeasurements } = await import("./companion/reference_sculpt.js");
+  const target = await analyzeSculptImages(images.map(image => image.dataUrl));
+  return sculptFromMeasurements(target, current, companionCapabilities.sculpt || {}, companionCapabilities.sculptRegions || []);
+}
+async function fitCurrentAvatarGeometry(images) {
+  const patch = await suggestAvatarSculpt(images);
+  if (!patch) throw new Error("Keine ausreichend übereinstimmenden messbaren Regionen erkannt. Verwende frontale, gut sichtbare Referenzen.");
+  const requestId = "sculpt-save-" + Date.now();
+  const saved = await new Promise(resolve => {
+    const timer = window.setTimeout(() => { pendingSculpts.delete(requestId); resolve(false); }, 90000);
+    pendingSculpts.set(requestId, ok => { window.clearTimeout(timer); resolve(ok); });
+    if (!sendCompanionCommand({cmd:"setBodySculpt", sculpt:patch, requestId})) {
+      window.clearTimeout(timer); pendingSculpts.delete(requestId); resolve(false);
+    }
+  });
+  if (!saved) throw new Error("Geometrieänderung konnte nicht gespeichert werden.");
+  await api("/api/companion/renderer/activate", {method:"POST"});
+  return "sculpt";
+}
 async function fitAvatarFromReference(images) {
+  if (companionCapabilities.loaded) {
+    if (!companionCapabilities.sculptRegions?.length) throw new Error("Das geladene Rig unterstützt keine Geometrieanpassung.");
+    return fitCurrentAvatarGeometry(images);
+  }
   const { analyzeReferences } = await import("./companion/reference_shape.js");
   const shape = await analyzeReferences(images.map(image => image.dataUrl));
   if (!shape) throw new Error("Für die Schätzung muss das Gesicht oder der Oberkörper frontal und ausreichend groß sichtbar sein.");
@@ -2307,7 +2340,7 @@ async function fitAvatarFromReference(images) {
   });
   if (result.event !== "avatarGenerated") throw new Error(result.message || "Avatar-Erzeugung fehlgeschlagen.");
   await api("/api/companion/renderer/activate", { method:"POST" });
-  return shape;
+  return "generated";
 }
 
 async function learnReferenceMotion(images, intent, description) {
@@ -2435,15 +2468,15 @@ async function sendMessage(options = {}) {
     }
   }
   const directFit = text.toLowerCase() === "/avatar-fit" ||
-    /^(?:passe (?:die )?körperproportionen (?:des avatars |meines avatars )?an (?:dieses |das )?bild an|avatar körperproportionen an (?:dieses |das )?bild anpassen|(?:fit|match) (?:the )?avatar(?:'s)? (?:body )?proportions to (?:this |the )?(?:image|picture))[.!]?$/i.test(text);
+    /^(?:passe (?:die )?körperproportionen (?:des avatars |meines avatars )?an (?:dieses |das )?bild an|avatar körperproportionen an (?:dieses |das )?bild anpassen|passe (?:das )?aussehen (?:des avatars|meines avatars) an (?:dieses |das )?bild an|(?:fit|match) (?:the )?avatar(?:'s)? (?:body )?(?:proportions|appearance) to (?:this |the )?(?:image|picture))[.!]?$/i.test(text);
   if (directFit) {
     if (!images.length) { setStatus("Für /avatar-fit 1–8 Referenzbilder anhängen."); return; }
     referenceShapePending = true;
     try {
       setStatus("Referenzproportionen werden lokal geschätzt …");
-      await fitAvatarFromReference(images);
+      const fitMode = await fitAvatarFromReference(images);
       addMessage("user", escapeHtml(text) + images.map(image => `<img class="chat-image" src="${image.dataUrl}" alt="Referenz">`).join(""));
-      addMessage("assistant", "Ara-Avatar mit geschätzten Körper- und/oder Gesichtsproportionen erzeugt und gespeichert.");
+      addMessage("assistant", fitMode === "sculpt" ? "Der aktuelle Avatar wurde anhand sichtbarer Proportionen angepasst und gespeichert." : "Ara-Avatar mit geschätzten Körper- und/oder Gesichtsproportionen erzeugt und gespeichert.");
       if (state.pendingImages === images && input.value.trim() === text) {
         input.value = "";
         state.pendingImages = [];
@@ -2478,10 +2511,14 @@ async function sendMessage(options = {}) {
     referenceShapePending = true;
     setStatus("Referenzproportionen werden lokal geschätzt …");
     try {
-      const { analyzeReferences } = await import("./companion/reference_shape.js");
-      const shape = await analyzeReferences(images.map(image => image.dataUrl));
-      if (shape) {
-        messageText += "\n\nLokale, unsichere Proportionsschätzung der Referenzen: " + JSON.stringify(shape)
+      if (companionCapabilities.loaded && companionCapabilities.sculptRegions?.length) {
+        const patch = await suggestAvatarSculpt(images);
+        if (patch) messageText += "\n\nLokal geschätzte Geometrieanpassung für den aktuellen Avatar: " + JSON.stringify(patch)
+          + ". Verwende avatar.sculpt nur für die gewünschten Proportionen. Perspektive und Kleidung können die Schätzung beeinflussen.";
+      } else {
+        const { analyzeReferences } = await import("./companion/reference_shape.js");
+        const shape = await analyzeReferences(images.map(image => image.dataUrl));
+        if (shape) messageText += "\n\nLokale, unsichere Proportionsschätzung der Referenzen: " + JSON.stringify(shape)
           + ". Nutze die Ara-Modifikatoren als Startwerte für avatar.generate, sofern die gewünschte Änderung diese Proportionen betrifft. "
           + "Erhalte andere Einstellungen und berücksichtige Perspektive sowie die eigentliche Nutzerbeschreibung.";
       }
@@ -6174,6 +6211,7 @@ const pendingMotionSaves = new Map();
 const pendingHeldPoses = new Map();
 const pendingStudioScenes = new Map();
 const pendingSculpts = new Map();
+const pendingSculptMeasurements = new Map();
 const pendingGarmentCommands = new Map();
 let companionCapabilitiesPublished = Promise.resolve();
 let desktopMouseInteractive = null;
@@ -6262,6 +6300,11 @@ function handleCompanionViewerMessage(event) {
     }
     if (message.message) setStatus("Skulptur: " + message.message);
     if (resolve) void companionCapabilitiesPublished.finally(() => resolve(!!message.ok));
+  }
+  if (message.event === "sculptMeasurements") {
+    const resolve = pendingSculptMeasurements.get(message.requestId);
+    pendingSculptMeasurements.delete(message.requestId);
+    resolve?.(message.measurements || null);
   }
   if (message.event === "avatarPreferencesError") {
     const status = $("#companionStatus");

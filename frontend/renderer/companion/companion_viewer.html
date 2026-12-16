@@ -1281,6 +1281,11 @@ function handleHostCommand(msg) {
       }
       break;
     }
+    case 'measureSculpt': {
+      try { postToHost({event:'sculptMeasurements', requestId:msg.requestId, measurements:bodySculpt?.measure() || {}}); }
+      catch (error) { postToHost({event:'sculptMeasurements', requestId:msg.requestId, error:String(error?.message || error)}); }
+      break;
+    }
     case 'setSpeechLevel':
       externalSpeechLevel = msg.level === null ? null : Math.max(0, Math.min(1, Number(msg.level) || 0));
       if (msg.level === null) externalSpeechVisemes = null;

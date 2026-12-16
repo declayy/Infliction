@@ -26,6 +26,7 @@ const mix = (a,b,t) => a.map((v,i) => v+(b[i]-v)*t);
 const sub = (a,b) => a.map((v,i) => v-b[i]);
 const dot = (a,b) => a.reduce((n,v,i) => n+v*b[i],0);
 const length = a => Math.hypot(...a);
+const range = values => values.reduce(([min,max],v) => [Math.min(min,v),Math.max(max,v)], [Infinity,-Infinity]);
 const unit = a => a.map(v => v/length(a));
 const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const smooth = x => { x=Math.max(0,Math.min(1,x)); return x*x*(3-2*x); };
@@ -135,4 +136,56 @@ export function createFaceSculptField(bones, points, settings) {
     }
     return point.map((v,i) => v+x[i]*d[0]*size[0]+z[i]*d[2]*size[2]);
   };
+}
+
+// Measure the current mesh directly. This also works for stylized avatars
+// that a photographic landmark detector cannot recognize.
+export function measureSculptGeometry(bones, bodyPoints, facePoints) {
+  const {hips,head,leftUpperArm,rightUpperArm} = bones || {};
+  if (!hips || !head || !leftUpperArm || !rightUpperArm) return {};
+  const x=unit(sub(leftUpperArm,rightUpperArm)), up=unit(sub(head,hips));
+  const z=unit(cross(x,up)), y=unit(cross(z,x));
+  if (![...x,...y,...z].every(Number.isFinite)) return {};
+  const project=p=>[dot(sub(p,hips),x),dot(sub(p,hips),y),dot(sub(p,hips),z)];
+  const b=Object.fromEntries(Object.entries(bones).filter(([,p])=>p).map(([k,p])=>[k,project(p)]));
+  const shoulder=mix(b.leftUpperArm,b.rightUpperArm,.5), torso=length(shoulder);
+  if (torso<1e-5) return {};
+  const points=bodyPoints.map(project), result={};
+  for (const [region,t] of [['chest',.23],['waist',.62],['hips',.94]]) {
+    const cy=shoulder[1]*(1-t), cx=shoulder[0]*(1-t);
+    const xs=points.filter(p=>Math.abs(p[1]-cy)<torso*.045 && Math.abs(p[0]-cx)<torso*.8).map(p=>p[0]);
+    if (xs.length>=8) { const [lo,hi]=range(xs); result[region+'Width']=(hi-lo)/torso; }
+  }
+  for (const side of ['left','right']) for (const [part,a,c] of [
+    ['UpperArm','UpperArm','LowerArm'],['Forearm','LowerArm','Hand'],
+    ['Thigh','UpperLeg','LowerLeg'],['Calf','LowerLeg','Foot']]) {
+    const start=b[side+a], end=b[side+c];
+    if (!start || !end) continue;
+    const dx=end[0]-start[0], dy=end[1]-start[1], length2=dx*dx+dy*dy;
+    if (length2<1e-6) continue;
+    const size=Math.sqrt(length2), offsets=[];
+    for (const p of points) {
+      const t=((p[0]-start[0])*dx+(p[1]-start[1])*dy)/length2;
+      const offset=(-(p[0]-start[0])*dy+(p[1]-start[1])*dx)/size;
+      if (Math.abs(t-.5)<.1 && Math.abs(offset)<size*.42) offsets.push(offset);
+    }
+    if (offsets.length>=8) { const [lo,hi]=range(offsets); result[side+part+'Thickness']=(hi-lo)/torso; }
+  }
+  if (facePoints.length) {
+    const face=facePoints.map(project);
+    const bounds=[0,1,2].map(i=>range(face.map(p=>p[i])));
+    const min=bounds.map(v=>v[0]), max=bounds.map(v=>v[1]);
+    const size=sub(max,min), cx=(min[0]+max[0])/2;
+    if (size.every(v=>v>1e-5)) {
+      result.cheeksWidth=size[0]/size[1];
+      for (const [key,t,limit] of [['noseWidth',.47,.22],['lipsWidth',.27,.33]]) {
+        const row=face.filter(p=>Math.abs(p[1]-(min[1]+size[1]*t))<size[1]*.035 && Math.abs(p[0]-cx)<size[0]*limit);
+        if (row.length<8) continue;
+        const front=range(row.map(p=>p[2]))[1];
+        const ridge=row.filter(p=>p[2]>front-size[2]*.08).map(p=>p[0]);
+        if (ridge.length>=4) { const [lo,hi]=range(ridge); result[key]=(hi-lo)/size[0]; }
+      }
+    }
+  }
+  return result;
 }

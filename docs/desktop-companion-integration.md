@@ -380,3 +380,18 @@ original mesh and merge with previous values. Use `{"reset":true}` to restore
 the original geometry. Settings persist per avatar. Existing skinned clothing
 is deformed with the body. Sculpting changes existing surfaces and does not
 create missing anatomical topology or replace a rig.
+
+### Fitting the current avatar to reference images
+
+Attach one to eight images and use `/avatar-fit` or say
+“Passe das Aussehen des Avatars an dieses Bild an”. A loaded compatible
+avatar keeps its identity and rig. The local detector estimates visible
+proportions, compares them with measurements of the current mesh and
+updates supported sculpt regions. The agent also receives suggested
+sculpt changes for broader appearance prompts.
+
+Frontal, well-lit references work best. Clothing, perspective and stylized
+features can affect estimates. Depth and hidden geometry are not inferred.
+If the loaded rig cannot be measured, fitting reports the limitation.
+With no avatar loaded, the command can generate an Ara avatar from
+estimated proportions.

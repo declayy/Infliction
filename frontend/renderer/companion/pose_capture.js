@@ -14,11 +14,12 @@ function waitForVideo(video, event) {
   });
 }
 
-export async function createLandmarker(runningMode) {
+export async function createLandmarker(runningMode, options = {}) {
   const fileset = await FilesetResolver.forVisionTasks(wasmPath);
   return PoseLandmarker.createFromOptions(fileset, {
     baseOptions:{ modelAssetPath:modelPath, delegate:'CPU' }, runningMode, numPoses:1,
     minPoseDetectionConfidence:0.5, minPosePresenceConfidence:0.5, minTrackingConfidence:0.5,
+    outputSegmentationMasks:options.outputSegmentationMasks === true,
   });
 }
 function buildMotion(samples, fileName, sampled, interval = 0) {

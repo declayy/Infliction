@@ -1,5 +1,5 @@
 import * as THREE from './js/three.module.js';
-import {createSculptField, createFaceSculptField, SCULPT_REGIONS, FACE_REGIONS} from './body_sculpt.js';
+import {createSculptField, createFaceSculptField, measureSculptGeometry, SCULPT_REGIONS, FACE_REGIONS} from './body_sculpt.js';
 
 const boneNames = ['hips','head','chest','neck','leftUpperArm','rightUpperArm','leftLowerArm',
   'rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg',
@@ -47,6 +47,22 @@ export function createBodySculpt(root, getBone) {
       : region.endsWith('Hand') ? ['LowerArm','Hand'] : region.endsWith('Foot') ? ['Foot'] : [];
     return required.every(name => !!bones[side+name]);
   }) : [];
+  function measure() {
+    if (!bones) return {};
+    const body=[], face=[];
+    for (const mesh of meshes) {
+      const material=[mesh.material].flat().map(m=>m?.name || '').join(' ');
+      const type=surfaceType(mesh);
+      if (type === 'body' && (/cloth|shirt|pants|trouser|dress|jacket|coat|glove|shoe|sleeve|skirt/i.test(material) ||
+          mesh.parent?.userData?.inflictionGarment)) continue;
+      if (type === 'face' && !(/face.*skin|skin.*face/i.test(material) ||
+          /head|face/i.test(mesh.name) && !/eye|brow|mouth|lash|teeth/i.test(material))) continue;
+      const destination=type === 'face' ? face : body, pos=mesh.geometry.attributes.position;
+      for (let i=0; i<pos.count; i++) destination.push(
+        new THREE.Vector3().fromBufferAttribute(pos,i).applyMatrix4(mesh.bindMatrix).toArray());
+    }
+    return measureSculptGeometry(bones,body,face);
+  }
   function restore() {
     for (const [mesh,geometry] of originals) mesh.geometry = geometry;
     for (const geometry of clones.values()) geometry.dispose();
@@ -110,5 +126,5 @@ export function createBodySculpt(root, getBone) {
       return true;
     } catch (error) { restore(); throw error; }
   }
-  return {available:!!bones, regions, apply, dispose:restore};
+  return {available:!!bones, regions, measure, apply, dispose:restore};
 }
