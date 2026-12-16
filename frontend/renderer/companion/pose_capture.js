@@ -2,7 +2,7 @@ import { FilesetResolver, PoseLandmarker } from './vendor/mediapipe/vision_bundl
 
 const wasmPath = new URL('./vendor/mediapipe/wasm', import.meta.url).href;
 const modelPath = new URL('./vendor/mediapipe/pose_landmarker_full.task', import.meta.url).href;
-import {frameFromPose, smoothPoseSamples} from './pose_math.js';
+import {frameFromPose, rootMotionFromHipSamples, smoothPoseSamples} from './pose_math.js';
 import {createHandLandmarker, fingerBonesFromHands} from './hand_capture.js';
 import {createExpressionLandmarker, expressionFromFace, faceMorphsFromResult} from './expression_capture.js';
 
@@ -40,11 +40,10 @@ export async function createLandmarker(runningMode, options = {}) {
 function buildMotion(samples, fileName, sampled, interval = 0) {
   if (samples.length < 2) throw new Error('Zu wenige sichtbare Körperposen erkannt. Der ganze Körper sollte im Bild sein.');
   if (interval > 0) samples = smoothPoseSamples(samples, Math.min(.35, interval * 1.65));
-  const origin = samples[0].hipImage;
-  const height = Math.max(0.1, samples[0].height || 0.6);
+  const roots = rootMotionFromHipSamples(samples);
   const frames = samples.map((sample, index) => ({
     duration:Math.max(0.01, index + 1 < samples.length ? samples[index + 1].time - sample.time : 0.1),
-    root:{ x:(sample.hipImage.x - origin.x) / height, y:-(sample.hipImage.y - origin.y) / height, z:0 },
+    root:roots[index],
     bones:sample.bones,
     ...(sample.expressions ? {expressions:sample.expressions} : {}),
     ...(sample.faceMorphs ? {faceMorphs:sample.faceMorphs} : {}),
@@ -83,6 +82,7 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
         hands.detectForVideo(video,timestamp),face.detectForVideo(video,timestamp),video.videoWidth/video.videoHeight);
       if (pose) {
         pose.hipImage.x *= video.videoWidth / video.videoHeight;
+        pose.hipImage.z *= video.videoWidth / video.videoHeight;
         samples.push({ time, ...pose });
       }
       if (index % 10 === 0) {
@@ -119,6 +119,7 @@ export async function capturePoseImages(files, onProgress = () => {}, options = 
         const pose = captureFrame(landmarker.detect(bitmap),hands.detect(bitmap),face.detect(bitmap),bitmap.width/bitmap.height);
         if (pose) {
           pose.hipImage.x *= bitmap.width / bitmap.height;
+          pose.hipImage.z *= bitmap.width / bitmap.height;
           samples.push({ time:options.times?.[index] ?? index * 0.25, ...pose });
         }
       } finally { bitmap.close(); }

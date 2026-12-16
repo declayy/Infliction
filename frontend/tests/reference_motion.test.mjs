@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {frameFromPose, smoothPoseSamples} from '../renderer/companion/pose_math.js';
+import {frameFromPose, rootMotionFromHipSamples, smoothPoseSamples} from '../renderer/companion/pose_math.js';
 import {referenceMotionIntent, referenceMotionTimes} from '../renderer/companion/reference_motion.js';
 
 test('converts camera-space landmarks to avatar-space directions', () => {
@@ -15,6 +15,19 @@ test('converts camera-space landmarks to avatar-space directions', () => {
   assert.ok(arm.x > 0 && arm.y > 0 && arm.z > 0);
   points[13].visibility = .1;
   assert.equal(frameFromPose({worldLandmarks:[points],landmarks:[points]}).bones.some(b => b.bone === 'LeftUpperArm'), false);
+});
+
+test('maps hip-depth motion into avatar forward and backward root travel', () => {
+  const roots = rootMotionFromHipSamples([
+    {height:.5,hipImage:{x:.1,y:.3,z:-.05}},
+    {height:.4,hipImage:{x:.3,y:.1,z:.05}},
+    {height:.45,hipImage:{x:.1,y:.4,z:-.15}},
+  ]);
+  assert.deepEqual(roots[0],{x:0,y:0,z:0});
+  assert.ok(Math.abs(roots[1].x-.4)<1e-8);
+  assert.ok(Math.abs(roots[1].y-.4)<1e-8);
+  assert.ok(Math.abs(roots[1].z+.2)<1e-8);
+  assert.ok(Math.abs(roots[2].z-.2)<1e-8);
 });
 
 test('smooths jitter without fabricating missing joints', () => {

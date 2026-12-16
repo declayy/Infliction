@@ -13,6 +13,22 @@ function direction(a,b) {
   const length = Math.hypot(x,y,z);
   return Number.isFinite(length) && length > 1e-5 ? {x:x/length,y:y/length,z:z/length} : null;
 }
+export function rootMotionFromHipSamples(samples) {
+  if (!Array.isArray(samples) || !samples.length) return [];
+  const origin = samples[0].hipImage || {x:0,y:0,z:0};
+  const height = Math.max(0.1, samples[0].height || 0.6);
+  return samples.map(sample => {
+    const hip = sample.hipImage || origin;
+    return {
+      x:hip.x === origin.x ? 0 : (hip.x-origin.x)/height,
+      y:hip.y === origin.y ? 0 : (origin.y-hip.y)/height,
+      // MediaPipe image-space Z increases away from the camera. The avatar's
+      // positive Z points toward the viewer, so invert the normalized change.
+      z:hip.z === origin.z ? 0 : (origin.z-hip.z)/height,
+    };
+  });
+}
+
 export function frameFromPose(result) {
   const points = result.worldLandmarks?.[0], image = result.landmarks?.[0];
   if (!points || !image || ![11,12,23,24].every(i => visible(points[i]) && visible(image[i]))) return null;
