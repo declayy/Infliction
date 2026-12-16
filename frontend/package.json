@@ -24,7 +24,8 @@
     "dist:gc": "npm run build:backend && electron-builder --config electron-builder.gc.cjs --win portable",
     "dist:dir:gc": "npm run build:backend && electron-builder --config electron-builder.gc.cjs --win dir",
     "test:clothing": "node scripts/clothing-runner.cjs",
-    "test:tailor": "node scripts/tailor-runner.cjs"
+    "test:tailor": "node scripts/tailor-runner.cjs",
+    "test:regenerate": "node scripts/regenerate-runner.cjs"
   },
   "devDependencies": {
     "electron": "^45.3.4",

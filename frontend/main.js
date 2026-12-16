@@ -372,12 +372,15 @@ ipcMain.handle("avatar:saveGenerated", async (event, payload) => {
   const filePath = path.join(root, `${safeName}-${id.slice(0, 16)}.glb`);
   const character = payload.character && typeof payload.character === "object" &&
     !Array.isArray(payload.character) && JSON.stringify(payload.character).length <= 262144 ? payload.character : null;
+  if(payload.preferences!=null && (typeof payload.preferences!=="object" || Array.isArray(payload.preferences)))
+    throw new Error("Ungültige Avatar-Einstellungen.");
   await fs.promises.writeFile(filePath, bytes);
   await fs.promises.writeFile(filePath + ".json", JSON.stringify({ id, character }), "utf8");
+  if(payload.preferences)await avatarPreferences.save(id,payload.preferences);
+  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath, character }), "utf8");
   avatarModelPath = filePath;
   avatarCharacter = character;
   avatarLegacyGenerated = false;
-  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath, character }), "utf8");
   return { name: path.basename(filePath), format: "glb", id };
 });
 

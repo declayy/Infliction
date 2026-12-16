@@ -72,6 +72,7 @@ import { createSkinToneController } from './skin_tone.js';
 import { poseCorrection } from './pose_orientation.js';
 import { exportAvatarScene } from './avatar_export.js';
 import { createClothSimulation } from './cloth_simulation.js';
+import { snapshotAvatarPreferences, changesGeneratedWardrobe } from './avatar_preferences_state.js';
 import { EXPRESSION_KEYS, FACE_MORPHS, interpolateExpressions, interpolateFaceMorphs } from './expression_capture.js';
 
 function readStoredJson(key, fallback) {
@@ -434,9 +435,14 @@ function updateClothSimulations(dt) {
 const activeTailored = new Map();
 let garmentVisibility = Object.assign(Object.create(null), readStoredJson('inflictionCompanionGarmentVisibility', {}));
 
+function currentPreferences(options={}) {
+  return snapshotAvatarPreferences({characterConfig,selectedOutfit,garmentVisibility,
+    wornGarments:wornGarmentRecords,tailoredGarments:tailoredRecords,clothEnabled,
+    heldPose:heldPoseValues,scene:studioScene,sculpt:sculptSettings},options);
+}
 function persistAvatarPreferences() {
   if (!avatarPreferenceKey) return;
-  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, tailoredGarments:tailoredRecords, clothEnabled, heldPose:heldPoseValues, scene:studioScene, sculpt:sculptSettings };
+  const preferences = currentPreferences();
   try {
     localStorage.setItem(avatarPreferenceKey, JSON.stringify(preferences));
   } catch (_) {}
@@ -975,16 +981,13 @@ async function generateAvatar(input, options, requestId) {
     const chunkSize = 0x8000;
     for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
     const base64 = btoa(binary);
-    const model = await window.parent.infliction.saveGeneratedAvatar({ name: resolved.name || 'Infliction Avatar', base64, character:resolved });
-    if (currentAvatarInput && model?.id && avatarPreferenceKey) {
-      try {
-        await window.parent.infliction.saveAvatarPreferences(model.id, {
-          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues, scene:studioScene, sculpt:sculptSettings
-        });
-      } catch (error) {
-        postToHost({ event:'avatarPreferencesError', message:String(error?.message || error).slice(0, 300) });
-      }
-    }
+    if(currentAvatarInput && avatarPreferenceKey && !avatarPreferenceStorageReady)
+      throw new Error('Avatar-Einstellungen konnten nicht gelesen werden. Bitte erneut laden.');
+    const preferences=currentAvatarInput && avatarPreferenceKey
+      ? currentPreferences({wardrobeChanged:changesGeneratedWardrobe(input)}) : null;
+    const model = await window.parent.infliction.saveGeneratedAvatar({
+      name:resolved.name || 'Infliction Avatar',base64,character:resolved,preferences
+    });
     try { localStorage.setItem('inflictionAraCharacter', JSON.stringify(resolved)); } catch (_) {}
     const blob = new Blob([bytes], { type: 'model/gltf-binary' });
     const url = URL.createObjectURL(blob);
