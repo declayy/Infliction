@@ -6079,6 +6079,7 @@ async function loadCompanionVideoReference(file) {
   video.muted = true;
   video.preload = "metadata";
   video.src = url;
+  let reservedFrames = 0;
   try {
     await new Promise((resolve, reject) => {
       video.onloadedmetadata = resolve;
@@ -6090,6 +6091,7 @@ async function loadCompanionVideoReference(file) {
     const freeSlots = 8 - (state.pendingImages?.length || 0) - (state.pendingImageLoads || 0) - (state.pendingVideoReservations || 0);
     const frameCount = Math.min(8, freeSlots, Math.max(2, Math.ceil(video.duration / 2)));
     state.pendingVideoReservations = (state.pendingVideoReservations || 0) + frameCount;
+    reservedFrames = frameCount;
     const canvas = document.createElement("canvas");
     const scale = Math.min(1, 1280 / (video.videoWidth || 1280), 720 / (video.videoHeight || 720));
     canvas.width = Math.max(1, Math.round((video.videoWidth || 1280) * scale));
@@ -6109,6 +6111,7 @@ async function loadCompanionVideoReference(file) {
       if (!blob) throw new Error("Video-Frame konnte nicht als Bild gespeichert werden.");
       loadImageFile(new File([blob], `${file.name}-frame-${String(index + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }), startOrder + index);
       state.pendingVideoReservations = Math.max(0, state.pendingVideoReservations - 1);
+      reservedFrames -= 1;
     }
     const refs = $("#companionStudioRefs");
     if (refs) refs.textContent = `${frameCount} geordnete Frames aus ${file.name} angehängt`;
@@ -6116,7 +6119,7 @@ async function loadCompanionVideoReference(file) {
     if (prompt && !prompt.value.trim()) prompt.placeholder = "Videobewegung angehängt · beschreibe, was der Avatar nachmachen soll …";
     setStatus(`${frameCount} Videoframes lokal extrahiert und angehängt.`);
   } catch (error) {
-    state.pendingVideoReservations = 0;
+    state.pendingVideoReservations = Math.max(0, (state.pendingVideoReservations || 0) - reservedFrames);
     setStatus(error?.message || "Videoreferenz fehlgeschlagen.");
   } finally {
     video.removeAttribute("src");

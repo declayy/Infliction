@@ -64,6 +64,7 @@ Infliction is the desktop work surface and orchestration layer; GustavosCompanio
 - The viewer stores learned motion keyframes in local browser storage and interpolates named humanoid bone rotations. It accepts keyframes produced by the agent; this first slice does not itself extract motion from a multi-frame video or train a motion model.
 - The overlay's browser speech input depends on the SpeechRecognition API exposed by the packaged Chromium build and needs runtime verification. No build or interactive app run was performed for this code change.
 - Infliction's chat vision request now accepts ordered batches of up to 8 reference images (32 MiB combined), enabling a prompt to describe motion across selected frames before the agent produces the bounded keyframe sequence.
+- The Companion Studio and desktop overlay also accept local MP4, WebM and QuickTime clips up to 64 MiB/120 seconds. The renderer samples up to eight frames, scales them to at most 1280×720, and sends them through the same local-only vision flow. Images and clips selected together are queued sequentially to preserve frame order; reservation counters are released per clip even when decoding fails. This is visual reference support, not a dedicated pose-estimation/Mocap model.
 
 ## Source-level feature notes
 
