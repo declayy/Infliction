@@ -38,6 +38,7 @@ export function frameFromPose(result) {
   return {bones, hipImage, height};
 }
 
+import {EXPRESSION_KEYS,FACE_MORPHS} from './expression_capture.js';
 // A short, time-weighted window reduces landmark jitter while retaining fast
 // gestures. Missing observations stay missing and are never invented.
 export function smoothPoseSamples(samples, radius = .075) {
@@ -87,6 +88,20 @@ export function smoothPoseSamples(samples, radius = .075) {
       for (const axis of ['x','y','z']) hipImage[axis] += (neighbor.hipImage[axis] || 0)*w;
     }
     for (const axis of ['x','y','z']) hipImage[axis] /= total;
-    return {...sample,bones,hipImage};
+    let expressions=sample.expressions;
+    if(expressions) {
+      const observed=neighbors.filter(n=>n.expressions);
+      const weightSum=observed.reduce((sum,n)=>sum+weight(n),0);
+      if(weightSum>0) expressions=Object.fromEntries(EXPRESSION_KEYS.map(key=>[key,
+        observed.reduce((sum,n)=>sum+(n.expressions[key]||0)*weight(n),0)/weightSum]));
+    }
+    let faceMorphs=sample.faceMorphs;
+    if(faceMorphs) {
+      const observed=neighbors.filter(n=>n.faceMorphs);
+      const weightSum=observed.reduce((sum,n)=>sum+weight(n),0);
+      if(weightSum>0) faceMorphs=Object.fromEntries(FACE_MORPHS.filter(key=>key in faceMorphs)
+        .map(key=>[key,observed.reduce((sum,n)=>sum+(n.faceMorphs[key]||0)*weight(n),0)/weightSum]));
+    }
+    return {...sample,bones,hipImage,...(expressions?{expressions}:{}),...(faceMorphs?{faceMorphs}:{})};
   });
 }

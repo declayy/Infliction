@@ -4,10 +4,18 @@ const wasmPath = new URL('./vendor/mediapipe/wasm', import.meta.url).href;
 const modelPath = new URL('./vendor/mediapipe/pose_landmarker_full.task', import.meta.url).href;
 import {frameFromPose, smoothPoseSamples} from './pose_math.js';
 import {createHandLandmarker, fingerBonesFromHands} from './hand_capture.js';
+import {createExpressionLandmarker, expressionFromFace, faceMorphsFromResult} from './expression_capture.js';
 
-function captureFrame(bodyResult,handResult,aspect) {
+function captureFrame(bodyResult,handResult,faceResult,aspect) {
   const pose=frameFromPose(bodyResult);
-  if(pose) pose.bones.push(...fingerBonesFromHands(handResult,bodyResult.landmarks?.[0],aspect));
+  if(pose) {
+    pose.bones.push(...fingerBonesFromHands(handResult,bodyResult.landmarks?.[0],aspect));
+    const expressions=expressionFromFace(faceResult,bodyResult.landmarks?.[0],aspect);
+    if(expressions) {
+      pose.expressions=expressions;
+      pose.faceMorphs=faceMorphsFromResult(faceResult);
+    }
+  }
   return pose;
 }
 
@@ -38,6 +46,8 @@ function buildMotion(samples, fileName, sampled, interval = 0) {
     duration:Math.max(0.01, index + 1 < samples.length ? samples[index + 1].time - sample.time : 0.1),
     root:{ x:(sample.hipImage.x - origin.x) / height, y:-(sample.hipImage.y - origin.y) / height, z:0 },
     bones:sample.bones,
+    ...(sample.expressions ? {expressions:sample.expressions} : {}),
+    ...(sample.faceMorphs ? {faceMorphs:sample.faceMorphs} : {}),
   }));
   const stem = String(fileName || 'video').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 56) || 'video';
   return { name:`pose_${stem}`, description:`Pose Capture aus ${fileName}`, sourceHeight:1, frames, detected:samples.length, sampled };
@@ -48,7 +58,7 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
   const url = URL.createObjectURL(file), video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
-  let landmarker, hands;
+  let landmarker, hands, face;
   try {
     const loaded = waitForVideo(video, 'loadeddata');
     video.src = url;
@@ -57,6 +67,7 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
     onProgress('Lade lokale Pose-Erkennung …');
     landmarker = await createLandmarker('VIDEO');
     hands = await createHandLandmarker('VIDEO');
+    face = await createExpressionLandmarker('VIDEO');
     const count = Math.min(600, Math.max(2, Math.ceil(video.duration * 15)));
     const samples = [];
     const end = Math.max(0, video.duration - 0.002);
@@ -69,7 +80,7 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
       }
       const timestamp=Math.max(index, Math.round(time * 1000));
       const pose = captureFrame(landmarker.detectForVideo(video,timestamp),
-        hands.detectForVideo(video,timestamp),video.videoWidth/video.videoHeight);
+        hands.detectForVideo(video,timestamp),face.detectForVideo(video,timestamp),video.videoWidth/video.videoHeight);
       if (pose) {
         pose.hipImage.x *= video.videoWidth / video.videoHeight;
         samples.push({ time, ...pose });
@@ -83,6 +94,7 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
   } finally {
     landmarker?.close();
     hands?.close();
+    face?.close();
     video.removeAttribute('src');
     video.load();
     URL.revokeObjectURL(url);
@@ -94,16 +106,17 @@ export async function capturePoseImages(files, onProgress = () => {}, options = 
   if (images.length < 2 || images.length > 60 || images.some(file => !['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)) {
     throw new Error('Wähle 2 bis 60 PNG-, JPEG- oder WebP-Bilder mit höchstens 8 MiB je Bild.');
   }
-  let landmarker, hands;
+  let landmarker, hands, face;
   try {
     onProgress('Lade lokale Pose-Erkennung …');
     landmarker = await createLandmarker('IMAGE');
     hands = await createHandLandmarker('IMAGE');
+    face = await createExpressionLandmarker('IMAGE');
     const samples = [];
     for (let index = 0; index < images.length; index++) {
       const bitmap = await createImageBitmap(images[index]);
       try {
-        const pose = captureFrame(landmarker.detect(bitmap),hands.detect(bitmap),bitmap.width/bitmap.height);
+        const pose = captureFrame(landmarker.detect(bitmap),hands.detect(bitmap),face.detect(bitmap),bitmap.width/bitmap.height);
         if (pose) {
           pose.hipImage.x *= bitmap.width / bitmap.height;
           samples.push({ time:options.times?.[index] ?? index * 0.25, ...pose });
@@ -113,5 +126,5 @@ export async function capturePoseImages(files, onProgress = () => {}, options = 
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     return buildMotion(samples, options.name || images[0].name.replace(/\d+\.[^.]+$/, '') || 'Bilder', images.length);
-  } finally { landmarker?.close(); hands?.close(); }
+  } finally { landmarker?.close(); hands?.close(); face?.close(); }
 }

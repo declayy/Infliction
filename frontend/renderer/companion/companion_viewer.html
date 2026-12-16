@@ -71,6 +71,7 @@ import { attachAnatomyProxy, bakeAnatomy } from './anatomy_proxy.js';
 import { createSkinToneController } from './skin_tone.js';
 import { poseCorrection } from './pose_orientation.js';
 import { exportAvatarScene } from './avatar_export.js';
+import { EXPRESSION_KEYS, FACE_MORPHS, interpolateExpressions, interpolateFaceMorphs } from './expression_capture.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -732,6 +733,7 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
         return;
       }
       const loaded = gltf.userData.vrm;
+      capturedMorphScene=null; capturedMorphBindings.clear(); activeCapturedMorphs.clear();
       avatarExportAnimations = gltf.animations || [];
       currentAvatarInput = character && typeof character === 'object' ? character : null;
       if (vrm) {
@@ -1049,6 +1051,7 @@ function setHeldPose(input, persist = true) {
     pose.bones.push(...available.filter(entry=>!explicit.has(entry.bone)));
   }
   if (activeMotion) {
+    clearMotionExpressions(activeMotion);
     for (const [name, base] of activeMotion.basePose) {
       const node = motionBoneNode(name);
       if (node) { node.rotation.copy(base.rotation); node.position.copy(base.position); }
@@ -1127,6 +1130,7 @@ function applyMotion(now) {
   for (let i = 1; i < frames.length; i++) times[i] = times[i - 1] + Math.max(0.01, Number(frames[i - 1].duration) || 0.5);
   const total = times[times.length - 1] + Math.max(0.01, Number(frames.at(-1).duration) || 0.5);
   if (elapsed >= total) {
+    clearMotionExpressions(activeMotion);
     for (const [name, pose] of activeMotion.basePose) {
       const node = motionBoneNode(name);
       if (node) {
@@ -1146,6 +1150,11 @@ function applyMotion(now) {
   while (index < frames.length - 2 && elapsed > times[index + 1]) index++;
   const a = frames[index], b = frames[index + 1] || a;
   const t = Math.max(0, Math.min(1, (elapsed - times[index]) / Math.max(0.01, times[index + 1] - times[index])));
+  const expressions=interpolateExpressions(a.expressions,b.expressions,t);
+  const faceMorphs=interpolateFaceMorphs(a.faceMorphs,b.faceMorphs,t);
+  if (!expressions && activeMotion.expressionValues) clearMotionExpressions(activeMotion);
+  activeMotion.expressionValues=expressions;
+  activeMotion.faceMorphValues=faceMorphs;
   const bonesA = new Map((a.bones || []).map((bone) => [bone.bone, bone]));
   const bonesB = new Map((b.bones || []).map((bone) => [bone.bone, bone]));
   if (a.root && b.root && activeMotion.rootNode && activeMotion.rootBase && activeMotion.rootScale > 0) {
@@ -1257,6 +1266,54 @@ function setGenericMorph(name, value) {
   });
 }
 
+const expressionMorphs={
+  happy:['mouthSmileLeft','mouthSmileRight'],sad:['mouthFrownLeft','mouthFrownRight'],
+  angry:['browDownLeft','browDownRight'],surprised:['eyeWideLeft','eyeWideRight'],
+  blinkLeft:['eyeBlinkLeft'],blinkRight:['eyeBlinkRight'],aa:['jawOpen'],
+  ih:[],ou:['mouthPucker'],ee:[],oh:['mouthFunnel']
+};
+let capturedMorphScene=null, capturedMorphBindings=new Map(), activeCapturedMorphs=new Set();
+function writeMotionExpressions(values,raw=null) {
+  if (!vrm || !values) return;
+  if (vrm.expressionManager) {
+    for (const key of EXPRESSION_KEYS) vrm.expressionManager.setValue(key,values[key] || 0);
+  } else {
+    if (capturedMorphScene!==vrm.scene) {
+      capturedMorphScene=vrm.scene; capturedMorphBindings=new Map(); activeCapturedMorphs=new Set();
+      const names=new Map(FACE_MORPHS.map(name=>[name.toLowerCase(),name]));
+      vrm.scene.traverse(mesh=>{
+        for(const [name,index] of Object.entries(mesh.morphTargetDictionary || {})) {
+          const key=names.get(name.toLowerCase().replace(/[^a-z0-9]/g,''));
+          if(key) {
+            if(!capturedMorphBindings.has(key))capturedMorphBindings.set(key,[]);
+            capturedMorphBindings.get(key).push([mesh,index]);
+          }
+        }
+      });
+    }
+    for (const key of activeCapturedMorphs)
+      for (const [mesh,index] of capturedMorphBindings.get(key)||[]) mesh.morphTargetInfluences[index]=0;
+    activeCapturedMorphs.clear();
+    if (raw && capturedMorphBindings.size>=3) {
+      for (const [key,value] of Object.entries(raw)) {
+        const bindings=capturedMorphBindings.get(key);
+        if(!bindings)continue;
+        activeCapturedMorphs.add(key);
+        for(const [mesh,index] of bindings)mesh.morphTargetInfluences[index]=value;
+      }
+      return;
+    }
+    for (const [key,names] of Object.entries(expressionMorphs))
+      for (const name of names) setGenericMorph(name,values[key] || 0);
+    const stretch=Math.max(values.ih || 0,values.ee || 0);
+    setGenericMorph('mouthStretchLeft',stretch);
+    setGenericMorph('mouthStretchRight',stretch);
+  }
+}
+function clearMotionExpressions(motion) {
+  if (motion?.expressionValues || motion?.faceMorphValues) writeMotionExpressions({});
+}
+
 // ═══════════════════════════════════════════════════
 // Render loop
 // ═══════════════════════════════════════════════════
@@ -1287,6 +1344,7 @@ function updateGaze(dt) {
   applyMotion(performance.now());
   animateBlink(dt);
   lerpEmotions(dt);
+  if (activeMotion?.expressionValues) writeMotionExpressions(activeMotion.expressionValues,activeMotion.faceMorphValues);
 
   if (vrm) vrm.update(dt);  // spring bones physics
   controls.update();
@@ -1342,6 +1400,7 @@ function handleHostCommand(msg) {
       break;
     case 'clearVrm':
       if (vrm) {
+        capturedMorphScene=null; capturedMorphBindings.clear(); activeCapturedMorphs.clear();
         bodySculpt?.dispose(); bodySculpt = null;
         skinToneController = null;
         anatomyProxy?.dispose(); anatomyProxy = null; anatomyError = '';
@@ -1503,6 +1562,10 @@ function handleHostCommand(msg) {
         const frames = Array.isArray(msg.frames) ? msg.frames : [];
         if (!vrm || !/^[A-Za-z0-9_-]{1,64}$/.test(name) || frames.length < 2 || frames.length > 600) throw new Error('Ungültige Posefolge oder kein Avatar geladen.');
         const valid = frames.every(frame => Number.isFinite(frame.duration) && frame.duration > 0 &&
+          (!frame.expressions || (typeof frame.expressions==='object' && !Array.isArray(frame.expressions) &&
+            Object.entries(frame.expressions).every(([key,value])=>EXPRESSION_KEYS.includes(key) && Number.isFinite(value) && value>=0 && value<=1))) &&
+          (!frame.faceMorphs || (frame.expressions && typeof frame.faceMorphs==='object' && !Array.isArray(frame.faceMorphs) &&
+            Object.entries(frame.faceMorphs).every(([key,value])=>FACE_MORPHS.includes(key) && Number.isFinite(value) && value>=0 && value<=1))) &&
           frame.root && ['x','y','z'].every(axis => Number.isFinite(frame.root[axis])) &&
           Array.isArray(frame.bones) && frame.bones.length > 0 && frame.bones.length <= 64 && frame.bones.every(bone =>
             (Object.hasOwn(POSE_CHILDREN, bone.bone) && bone.direction && ['x','y','z'].every(axis => Number.isFinite(bone.direction[axis])) &&
@@ -1543,6 +1606,7 @@ function handleHostCommand(msg) {
       const motion = learnedMotions[String(msg.name || '')];
       if (motion && vrm) {
         if (activeMotion) {
+          clearMotionExpressions(activeMotion);
           for (const [name, pose] of activeMotion.basePose) {
             const node = motionBoneNode(name);
             if (node) { node.rotation.copy(pose.rotation); node.position.copy(pose.position); }

@@ -464,3 +464,12 @@ camera angles reduce accuracy. `npm run test:hand` checks the local models and
 `npm run test:fingers` checks pose and motion playback in Electron. Set
 `INFLICTION_HAND_TEST_IMAGE` to a local hand photograph to include image
 detection in the hand smoke test.
+### Reference facial expressions
+
+Motion capture estimates facial actions alongside body and finger poses.
+VRM avatars receive interpolated expression presets. Generic avatars with
+matching facial morphs receive the detected individual coefficients.
+Expressions are released when playback ends. Faces must be visible and
+associated with the tracked body's nose. Run `npm run test:expressions`
+from `frontend` to check playback and reset. Set
+`INFLICTION_FACE_TEST_IMAGE` to a local portrait to include face detection.
