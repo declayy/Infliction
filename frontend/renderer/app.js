@@ -6366,6 +6366,17 @@ function sendCompanionCommand(command) {
   frame.contentWindow.postMessage({ channel: "infliction-companion-command", ...command }, location.origin);
   return true;
 }
+async function sendAcknowledgedCompanionCommand(cmd, payload, event, timeoutMs = 15000) {
+  const { sendAcknowledgedCompanionCommand: sendAcknowledged } =
+    await import("./companion/command_ack.js");
+  return sendAcknowledged({
+    send:sendCompanionCommand, pending:pendingSculpts, cmd, payload, event,
+    timeoutMs,
+    setTimer:(callback, delay) => window.setTimeout(callback, delay),
+    clearTimer:timer => window.clearTimeout(timer),
+  });
+}
+
 function garmentCommand(command, payload, requestId) {
   return new Promise(resolve => {
     const timer = window.setTimeout(() => {
@@ -6436,6 +6447,16 @@ function handleCompanionViewerMessage(event) {
     companionCapabilities={...message.capabilities,desktopDisplays:companionDisplayList};
     void api("/api/companion/renderer/capabilities",{method:"POST",
       body:JSON.stringify({...companionCapabilities,viewerReady:true})}).catch(()=>{});
+    if (message.requestId) {
+      const resolve = pendingSculpts.get(message.requestId);
+      pendingSculpts.delete(message.requestId);
+      resolve?.(message.ok === true);
+    }
+  }
+  if (message.event === "morphsChanged") {
+    const resolve = pendingSculpts.get(message.requestId);
+    pendingSculpts.delete(message.requestId);
+    resolve?.(message.ok === true);
   }
   if (message.event === "tailoredChanged" || message.event === "clothChanged") {
     const resolve=pendingSculpts.get(message.requestId);
@@ -6927,20 +6948,34 @@ async function pollCompanionCommands() {
         const toneValid = !hasTone || (companionCapabilities.skinToneAvailable &&
           (args.skinTone === null || (typeof args.skinTone === "string" && /^#[0-9a-f]{6}$/i.test(args.skinTone))));
         result = companionCapabilities.loaded && Object.keys(morphs).length + Object.keys(materials).length + Number(hasTone) > 0 && morphsValid && materialsValid && toneValid;
-        if (result && hasTone) result = await new Promise(resolve => {
-          const timer = window.setTimeout(() => { pendingSculpts.delete(task.id); resolve(false); }, 15000);
-          pendingSculpts.set(task.id, ok => { window.clearTimeout(timer); resolve(ok); });
-          if (!sendCompanionCommand({cmd:"setSkinTone", tone:args.skinTone, requestId:task.id})) {
-            window.clearTimeout(timer); pendingSculpts.delete(task.id); resolve(false);
-          }
-        });
-        if (result && Object.keys(morphs).length) sendCompanionCommand({ cmd: "setMorphs", morphs });
-        if (result && Object.keys(materials).length) sendCompanionCommand({ cmd: "setMaterial", materials });
+        if (!result) failureReason = "Avatar oder gewünschte Morphs, Materialien oder Hautfarbe werden vom geladenen Modell nicht unterstützt.";
+        if (result && hasTone) {
+          result = await new Promise(resolve => {
+            const timer = window.setTimeout(() => { pendingSculpts.delete(task.id); resolve(false); }, 15000);
+            pendingSculpts.set(task.id, ok => { window.clearTimeout(timer); resolve(ok); });
+            if (!sendCompanionCommand({cmd:"setSkinTone", tone:args.skinTone, requestId:task.id})) {
+              window.clearTimeout(timer); pendingSculpts.delete(task.id); resolve(false);
+            }
+          });
+          if (!result) failureReason = "Hautfarbe konnte nicht angewendet werden.";
+        }
+        if (result && Object.keys(morphs).length) {
+          result = await sendAcknowledgedCompanionCommand("setMorphs", { morphs }, "morphsChanged");
+          if (!result) failureReason = "Morph-Änderung wurde vom Viewer nicht bestätigt.";
+        }
+        if (result && Object.keys(materials).length) {
+          result = await sendAcknowledgedCompanionCommand("setMaterial", { materials }, "materialsChanged");
+          if (!result) failureReason = "Materialänderung wurde vom Viewer nicht bestätigt.";
+        }
       } else if (task.command === "avatar.visibility") {
         const available = new Map((companionCapabilities.garmentMeshes || []).map((name) => [name.toLowerCase(), name]));
         const targets = Array.isArray(args.targets) ? args.targets.map((name) => available.get(String(name).toLowerCase())) : [];
         result = companionCapabilities.loaded && targets.length > 0 && targets.every(Boolean) && typeof args.visible === "boolean";
-        if (result) sendCompanionCommand({ cmd: "setGarmentVisibility", targets, visible: args.visible });
+        if (result) {
+          result = await sendAcknowledgedCompanionCommand(
+            "setGarmentVisibility", { targets, visible:args.visible }, "garmentVisibilityChanged");
+          if (!result) failureReason = "Kleidungs-Sichtbarkeit wurde vom Viewer nicht bestätigt.";
+        }
       } else if (task.command === "avatar.cloth") {
         result=companionCapabilities.loaded && typeof args.enabled==="boolean" && await new Promise(resolve=>{
           const timer=window.setTimeout(()=>{pendingSculpts.delete(task.id);resolve(false);},15000);

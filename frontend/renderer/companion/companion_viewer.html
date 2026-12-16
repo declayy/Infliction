@@ -1550,13 +1550,14 @@ function handleHostCommand(msg) {
         characterConfig.Morphs[name] = value;
       }
       saveCharacterConfig();
+      if (msg.requestId) postToHost({event:'morphsChanged',requestId:msg.requestId,ok:!!vrm});
       break;
     }
     case 'setOutfit':
       postToHost({ event: 'outfitChanged', ok: applyOutfit(msg.outfit), outfit: String(msg.outfit || ''), capabilities:getCapabilities() });
       break;
     case 'setGarmentVisibility':
-      postToHost({ event: 'garmentVisibilityChanged', ok: setGarmentVisibility(msg.targets, msg.visible), capabilities:getCapabilities() });
+      postToHost({ event: 'garmentVisibilityChanged', requestId:msg.requestId, ok: setGarmentVisibility(msg.targets, msg.visible), capabilities:getCapabilities() });
       break;
     case 'setClothSimulation':
       if(typeof msg.enabled==='boolean') {
