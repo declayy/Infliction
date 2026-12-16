@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {measureBodyWidths, sculptFromMeasurements} from '../renderer/companion/reference_sculpt.js';
+import {measureBodyWidths, measureBodyDepths, sculptFromMeasurements} from '../renderer/companion/reference_sculpt.js';
 import {measureSculptGeometry} from '../renderer/companion/body_sculpt.js';
 
 test('measures visible torso widths from a segmentation mask', () => {
@@ -13,6 +13,28 @@ test('measures visible torso widths from a segmentation mask', () => {
   assert.ok(Math.abs(widths.waistWidth-.36/.35)<.08);
   assert.ok(widths.chestWidth>0 && widths.hipsWidth>0);
   assert.deepEqual(measureBodyWidths(points,null,100,100,100,100),{});
+});
+
+test('uses profile silhouettes for depth only when world shoulders indicate a side view', () => {
+  const points=Array.from({length:33},()=>({x:0,y:0,z:0,visibility:0}));
+  const world=Array.from({length:33},()=>({x:0,y:0,z:0}));
+  for (const [i,x,y] of [[11,.49,.3],[12,.51,.3],[23,.49,.65],[24,.51,.65]])
+    points[i]={x,y,z:0,visibility:1};
+  world[11]={x:0,y:0,z:-.2}; world[12]={x:0,y:0,z:.2};
+  const mask=new Float32Array(10000);
+  for(let y=29;y<=70;y++) for(let x=39;x<=60;x++) mask[y*100+x]=1;
+  const depths=measureBodyDepths(points,world,mask,100,100,100,100);
+  assert.ok(depths.waistDepth>0 && depths.chestDepth>0);
+  assert.equal(depths.waistWidth,undefined);
+  world[11]={x:-.2,y:0,z:0}; world[12]={x:.2,y:0,z:0};
+  assert.deepEqual(measureBodyDepths(points,world,mask,100,100,100,100),{});
+});
+
+test('combines front and profile measurements for the same region', () => {
+  const patch=sculptFromMeasurements({hipsWidth:1.2,hipsDepth:.8},
+    {hipsWidth:1,hipsDepth:1},{hips:{width:.1,depth:.2}},['hips']);
+  assert.ok(patch.regions.hips.width>.1);
+  assert.ok(patch.regions.hips.depth<.2);
 });
 
 test('fits supported regions incrementally with bounded changes', () => {

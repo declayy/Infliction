@@ -9,7 +9,7 @@ const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
 
 // Widths are measured perpendicular to the visible torso or limb in the
 // segmentation mask. Reject sections that run into another body part.
-export function measureBodyWidths(points, mask, maskWidth, maskHeight, imageWidth, imageHeight) {
+export function measureBodyWidths(points, mask, maskWidth, maskHeight, imageWidth, imageHeight, profile=false) {
   if (!points || !mask || !maskWidth || !maskHeight || !imageWidth || !imageHeight) return {};
   const aspect=imageWidth/imageHeight;
   const visible=i=>points[i] && (points[i].visibility ?? 1)>=.65;
@@ -18,7 +18,7 @@ export function measureBodyWidths(points, mask, maskWidth, maskHeight, imageWidt
   const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
   const shoulders=mid(p(11),p(12)), hips=mid(p(23),p(24));
   const axis=[hips[0]-shoulders[0],hips[1]-shoulders[1]], torso=Math.hypot(...axis);
-  if (torso<.05 || Math.abs(points[11].z-points[12].z) > .6*Math.hypot(p(11)[0]-p(12)[0],p(11)[1]-p(12)[1])) return {};
+  if (torso<.05 || (!profile && Math.abs(points[11].z-points[12].z) > .6*Math.hypot(p(11)[0]-p(12)[0],p(11)[1]-p(12)[1]))) return {};
   const sample=(center, direction, limit) => {
     const length=Math.hypot(...direction);
     if (length<1e-5) return null;
@@ -41,8 +41,9 @@ export function measureBodyWidths(points, mask, maskWidth, maskHeight, imageWidt
   for (const [name,t] of [['chest',.23],['waist',.62],['hips',.94]]) {
     const c=[shoulders[0]+axis[0]*t,shoulders[1]+axis[1]*t];
     const width=sample(c,axis,torso*.9);
-    if (width) result[name+'Width']=width/torso;
+    if (width) result[name+(profile ? 'Depth' : 'Width')]=width/torso;
   }
+  if (profile) return result;
   result.shoulderWidth=Math.hypot(p(11)[0]-p(12)[0],p(11)[1]-p(12)[1])/torso;
   for (const [name,a,b] of [['leftUpperArm',11,13],['rightUpperArm',12,14],
     ['leftForearm',13,15],['rightForearm',14,16],['leftThigh',23,25],['rightThigh',24,26],
@@ -52,6 +53,17 @@ export function measureBodyWidths(points, mask, maskWidth, maskHeight, imageWidt
     if (width) result[name+'Thickness']=width/torso;
   }
   return result;
+}
+
+// Side views provide silhouette depth. World landmarks distinguish a profile
+// from a frontal image before the same mask measurements are interpreted.
+export function measureBodyDepths(points, world, mask, mw, mh, iw, ih) {
+  if (!world?.[11] || !world?.[12] || !points?.[11] || !points?.[12]) return {};
+  const dx=world[11].x-world[12].x, dz=world[11].z-world[12].z;
+  if (![dx,dz].every(Number.isFinite) || Math.abs(dz)<Math.abs(dx)*1.5 || Math.abs(dz)<.05) return {};
+  // Widths measured in the image plane of a profile correspond to depth.
+  // Unlike the frontal estimator, the profile may have very close shoulders.
+  return measureBodyWidths(points, mask, mw, mh, iw, ih, true);
 }
 
 export async function analyzeSculptImages(dataUrls) {
@@ -70,8 +82,11 @@ export async function analyzeSculptImages(dataUrls) {
         const values={};
         if (pose) {
           const result=pose.detect(image); masks=result.segmentationMasks || [];
-          if (masks[0]) Object.assign(values,measureBodyWidths(result.landmarks?.[0],
-            masks[0].getAsFloat32Array(),masks[0].width,masks[0].height,image.width,image.height));
+          if (masks[0]) {
+            const mask=masks[0].getAsFloat32Array(), args=[mask,masks[0].width,masks[0].height,image.width,image.height];
+            const depths=measureBodyDepths(result.landmarks?.[0],result.worldLandmarks?.[0],...args);
+            Object.assign(values,Object.keys(depths).length ? depths : measureBodyWidths(result.landmarks?.[0],...args));
+          }
         }
         if (face) {
           const measured=estimateFace(face.detect(image).faceLandmarks?.[0],image.width,image.height);
@@ -93,7 +108,8 @@ export async function analyzeSculptImages(dataUrls) {
 // Compare the current avatar render and reference with the same detector.
 // Only visible widths are changed. Depth is deliberately left unchanged.
 export function sculptFromMeasurements(target, current, previous, supported) {
-  const mapping={chestWidth:['chest','width'],waistWidth:['waist','width'],hipsWidth:['hips','width'],
+  const mapping={chestDepth:['chest','depth'],waistDepth:['waist','depth'],hipsDepth:['hips','depth'],
+    chestWidth:['chest','width'],waistWidth:['waist','width'],hipsWidth:['hips','width'],
     shoulderWidth:['shoulders','width'],noseWidth:['nose','width'],lipsWidth:['lips','width'],
     cheeksWidth:['cheeks','width']};
   for (const side of ['left','right']) for (const part of ['UpperArm','Forearm','Thigh','Calf'])
@@ -103,7 +119,7 @@ export function sculptFromMeasurements(target, current, previous, supported) {
     if (!supported.includes(region) || !(target[key]>0) || !(current[key]>0)) continue;
     const delta=clamp((target[key]/current[key]-1)*2.5,-.65,.65);
     if (Math.abs(delta)<.025) continue;
-    regions[region]={[field]:clamp((previous?.[region]?.[field] || 0)+delta,-1,1)};
+    regions[region]={...regions[region],[field]:clamp((previous?.[region]?.[field] || 0)+delta,-1,1)};
   }
   return Object.keys(regions).length ? {regions} : null;
 }

@@ -153,8 +153,12 @@ export function measureSculptGeometry(bones, bodyPoints, facePoints) {
   const points=bodyPoints.map(project), result={};
   for (const [region,t] of [['chest',.23],['waist',.62],['hips',.94]]) {
     const cy=shoulder[1]*(1-t), cx=shoulder[0]*(1-t);
-    const xs=points.filter(p=>Math.abs(p[1]-cy)<torso*.045 && Math.abs(p[0]-cx)<torso*.8).map(p=>p[0]);
+    const row=points.filter(p=>Math.abs(p[1]-cy)<torso*.045 && Math.abs(p[0]-cx)<torso*.8);
+    const xs=row.map(p=>p[0]);
     if (xs.length>=8) { const [lo,hi]=range(xs); result[region+'Width']=(hi-lo)/torso; }
+    // Sample the central torso to avoid including outstretched arms in depth.
+    const zs=row.filter(p=>Math.abs(p[0]-cx)<torso*.18).map(p=>p[2]);
+    if (zs.length>=8) { const [lo,hi]=range(zs); if (hi>lo) result[region+'Depth']=(hi-lo)/torso; }
   }
   for (const side of ['left','right']) for (const [part,a,c] of [
     ['UpperArm','UpperArm','LowerArm'],['Forearm','LowerArm','Hand'],
