@@ -13,6 +13,8 @@
     "test:skin": "node scripts/skin-runner.cjs",
     "test:pose": "node scripts/pose-runner.cjs",
     "test:export": "node scripts/export-runner.cjs",
+    "test:hand": "node scripts/hand-runner.cjs",
+    "test:fingers": "node scripts/finger-runner.cjs",
     "backend": "python backend/server.py",
     "build:backend": "python ../backend/build_exe.py",
     "dist": "npm run build:backend && electron-builder --win portable",

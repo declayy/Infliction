@@ -6441,6 +6441,9 @@ function handleCompanionViewerMessage(event) {
 }
 
 const COMPANION_BONES = new Set(["Hips","Spine","Chest","UpperChest","Neck","Head","LeftShoulder","RightShoulder","LeftUpperArm","RightUpperArm","LeftLowerArm","RightLowerArm","LeftHand","RightHand","LeftIndexDistal","LeftIndexIntermediate","LeftIndexProximal","RightIndexDistal","RightIndexIntermediate","RightIndexProximal","LeftThumbDistal","LeftThumbIntermediate","LeftThumbProximal","RightThumbDistal","RightThumbIntermediate","RightThumbProximal","LeftUpperLeg","RightUpperLeg","LeftLowerLeg","RightLowerLeg","LeftFoot","RightFoot","LeftToes","RightToes"]);
+for (const side of ["Left","Right"]) for (const finger of ["Thumb","Index","Middle","Ring","Little"])
+  for (const joint of finger === "Thumb" ? ["Metacarpal","Proximal","Distal"] : ["Proximal","Intermediate","Distal"])
+    COMPANION_BONES.add(side+finger+joint);
 function validateCompanionMotion(args) {
   if (!companionCapabilities.loaded || !/^[A-Za-z0-9_-]{1,64}$/.test(String(args.name || ""))) return null;
   if (!String(args.description || "").trim() || String(args.description).length > 400 || !Array.isArray(args.frames) || args.frames.length < 2 || args.frames.length > 10) return null;
@@ -6448,7 +6451,7 @@ function validateCompanionMotion(args) {
   const frames = [];
   for (const frame of args.frames) {
     const duration = Number(frame?.duration);
-    if (!Number.isFinite(duration) || duration < 0.1 || duration > 10 || !Array.isArray(frame.bones) || frame.bones.length < 1 || frame.bones.length > 32) return null;
+    if (!Number.isFinite(duration) || duration < 0.1 || duration > 10 || !Array.isArray(frame.bones) || frame.bones.length < 1 || frame.bones.length > 64) return null;
     total += duration;
     const bones = [];
     for (const bone of frame.bones) {

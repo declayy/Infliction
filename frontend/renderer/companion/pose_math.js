@@ -47,6 +47,16 @@ export function smoothPoseSamples(samples, radius = .075) {
     for (let i=index+1; i<samples.length && samples[i].time-sample.time <= radius; i++) neighbors.push(samples[i]);
     const weight = entry => Math.max(0, 1-Math.abs(entry.time-sample.time)/radius);
     const bones = sample.bones.map(bone => {
+      if (!bone.direction) {
+        const sum={x:0,y:0,z:0}; let total=0;
+        for (const neighbor of neighbors) {
+          const found=neighbor.bones.find(item=>item.bone===bone.bone && !item.direction);
+          if (!found || !['x','y','z'].every(key=>Number.isFinite(found[key]))) continue;
+          const w=weight(neighbor); total+=w;
+          for (const key of ['x','y','z']) sum[key]+=found[key]*w;
+        }
+        return total ? {...bone,x:sum.x/total,y:sum.y/total,z:sum.z/total} : bone;
+      }
       const sum = {x:0,y:0,z:0};
       for (const neighbor of neighbors) {
         const found = neighbor.bones.find(item => item.bone === bone.bone);

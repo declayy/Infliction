@@ -62,7 +62,8 @@ import { BVHLoader } from './js/BVHLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createCharacter } from 'ara3d';
 import { GazeController } from './gaze.js';
-import { validateHeldPose, poseBlend } from './held_pose.js';
+import { validateHeldPose, poseBlend, canonicalPoseBone, expandFingerPose, POSE_BONES } from './held_pose.js';
+import { canonicalBoneName } from './humanoid_bones.js';
 import { DEFAULT_SCENE, updateSceneSettings } from './scene_settings.js';
 import { updateSculpt } from './body_sculpt.js';
 import { createBodySculpt } from './body_sculpt_mesh.js';
@@ -757,12 +758,9 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       const avatarScene = loaded?.scene || gltf.scene;
       genericBones = new Map();
       if (!loaded) {
-        const aliases = { hips:['hips','pelvis'], spine:['spine'], chest:['spine1','chest'], upperChest:['spine2','upperchest'], neck:['neck'], head:['head'], leftShoulder:['leftshoulder'], rightShoulder:['rightshoulder'], leftUpperArm:['leftarm','leftupperarm'], rightUpperArm:['rightarm','rightupperarm'], leftLowerArm:['leftforearm','leftlowerarm'], rightLowerArm:['rightforearm','rightlowerarm'], leftHand:['lefthand'], rightHand:['righthand'], leftUpperLeg:['leftupleg','leftupperleg'], rightUpperLeg:['rightupleg','rightupperleg'], leftLowerLeg:['leftleg','leftlowerleg'], rightLowerLeg:['rightleg','rightlowerleg'], leftFoot:['leftfoot'], rightFoot:['rightfoot'], leftToes:['lefttoebase','lefttoes'], rightToes:['righttoebase','righttoes'] };
-        const normalized = new Map(Object.entries(aliases).flatMap(([bone, names]) => names.map(name => [name, bone])));
         avatarScene.traverse(node => {
-          const name = String(node.name || '').replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-          const bone = normalized.get(name);
-          if (bone && !genericBones.has(bone)) genericBones.set(bone, node);
+          const bone = canonicalBoneName(node.name);
+          if (node.isBone && bone && !genericBones.has(bone)) genericBones.set(bone, node);
         });
       }
       if (!loaded && gltf.animations?.length) avatarMixer = new THREE.AnimationMixer(avatarScene);
@@ -1031,7 +1029,7 @@ function animateBlink(dt) {
 }
 
 function motionBoneNode(name) {
-  const vrmName = String(name || '').replace(/^[A-Z]/, letter => letter.toLowerCase());
+  const vrmName = canonicalPoseBone(name).replace(/^[A-Z]/, letter => letter.toLowerCase());
   return vrm?.humanoid?.getNormalizedBoneNode(vrmName) || genericBones.get(vrmName);
 }
 
@@ -1044,6 +1042,12 @@ function neutralPoseQuaternion(name, node) {
 function setHeldPose(input, persist = true) {
   const pose = validateHeldPose(input);
   if (!vrm || !pose || pose.bones.some(entry => !motionBoneNode(entry.bone))) return false;
+  if (pose.fingers) {
+    const explicit=new Set(pose.bones.map(entry=>entry.bone));
+    const available=expandFingerPose(pose.fingers).filter(entry=>motionBoneNode(entry.bone));
+    if (!available.length) return false;
+    pose.bones.push(...available.filter(entry=>!explicit.has(entry.bone)));
+  }
   if (activeMotion) {
     for (const [name, base] of activeMotion.basePose) {
       const node = motionBoneNode(name);
@@ -1459,10 +1463,10 @@ function handleHostCommand(msg) {
         const sourceY = parsed.skeleton.bones.map(bone => new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld).y).filter(Number.isFinite);
         const measuredSourceHeight = sourceY.length > 1 ? Math.max(...sourceY) - Math.min(...sourceY) : 0;
         const sourceHeight = measuredSourceHeight > 0.1 ? measuredSourceHeight : 1;
-        const aliases = { hips:['hips','hip','pelvis'], spine:['spine'], chest:['spine1','chest'], upperchest:['spine2','upperchest'], neck:['neck'], head:['head'], leftshoulder:['leftshoulder','leftcollar'], rightshoulder:['rightshoulder','rightcollar'], leftupperarm:['leftarm','leftupperarm'], rightupperarm:['rightarm','rightupperarm'], leftlowerarm:['leftforearm','leftlowerarm'], rightlowerarm:['rightforearm','rightlowerarm'], lefthand:['lefthand'], righthand:['righthand'], leftupperleg:['leftupleg','leftthigh','leftupperleg'], rightupperleg:['rightupleg','rightthigh','rightupperleg'], leftlowerleg:['leftleg','leftcalf','leftlowerleg'], rightlowerleg:['rightleg','rightcalf','rightlowerleg'], leftfoot:['leftfoot'], rightfoot:['rightfoot'], lefttoes:['lefttoebase','lefttoes'], righttoes:['righttoebase','righttoes'] };
-        const canonical = new Map(Object.entries(aliases).flatMap(([bone, names]) => names.map(alias => [alias, bone[0].toUpperCase() + bone.slice(1)])));
-        const tracks = clip.tracks.filter(track => track.name.endsWith('.quaternion')).map(track => ({ track, bone: canonical.get(track.name.slice(0, -11).replace(/[^a-z0-9]/gi, '').toLowerCase()) })).filter(item => item.bone);
-        const rootTrack = clip.tracks.find(track => track.name === `${sourceRoot?.name}.position`);
+        const tracks = clip.tracks.filter(track => track.name.endsWith('.quaternion')).map(track => {
+          const canonical=canonicalBoneName(track.name.slice(0,-11));
+          return {track,bone:canonical ? canonical[0].toUpperCase()+canonical.slice(1) : null};
+        }).filter(item => item.bone);        const rootTrack = clip.tracks.find(track => track.name === `${sourceRoot?.name}.position`);
         const boneNames = [...new Set(tracks.map(item => item.bone))];
         if (!boneNames.length) throw new Error('Keine unterstützten Humanoid-Bones in der BVH-Datei gefunden.');
         if (clip.duration > 60) throw new Error('BVH-Clips dürfen höchstens 60 Sekunden lang sein.');
@@ -1482,7 +1486,7 @@ function handleHostCommand(msg) {
             const quaternion = new THREE.Quaternion(values[0], values[1], values[2], values[3]).normalize();
             bones.push({ bone, qx:quaternion.x, qy:quaternion.y, qz:quaternion.z, qw:quaternion.w, blend:0.72 });
           }
-          frames.push({ duration: Math.max(0.1, clip.duration / (frameCount - 1)), bones, ...(root ? { root } : {}) });
+          frames.push({ duration: Math.max(0.01, clip.duration / (frameCount - 1)), bones, ...(root ? { root } : {}) });
         }
         learnedMotions[name] = { description: `Aus BVH importiert (${boneNames.length} Humanoid-Bones, ${clip.duration.toFixed(2)} s)`, sourceHeight, frames };
         void persistMotionLibrary(learnedMotions)
@@ -1500,9 +1504,11 @@ function handleHostCommand(msg) {
         if (!vrm || !/^[A-Za-z0-9_-]{1,64}$/.test(name) || frames.length < 2 || frames.length > 600) throw new Error('Ungültige Posefolge oder kein Avatar geladen.');
         const valid = frames.every(frame => Number.isFinite(frame.duration) && frame.duration > 0 &&
           frame.root && ['x','y','z'].every(axis => Number.isFinite(frame.root[axis])) &&
-          Array.isArray(frame.bones) && frame.bones.length > 0 && frame.bones.length <= 11 && frame.bones.every(bone =>
-            Object.hasOwn(POSE_CHILDREN, bone.bone) && bone.direction && ['x','y','z'].every(axis => Number.isFinite(bone.direction[axis])) &&
-            (!bone.axis || ['x','y','z'].every(axis => Number.isFinite(bone.axis[axis])))));
+          Array.isArray(frame.bones) && frame.bones.length > 0 && frame.bones.length <= 64 && frame.bones.every(bone =>
+            (Object.hasOwn(POSE_CHILDREN, bone.bone) && bone.direction && ['x','y','z'].every(axis => Number.isFinite(bone.direction[axis])) &&
+            (!bone.axis || ['x','y','z'].every(axis => Number.isFinite(bone.axis[axis])))) ||
+            (POSE_BONES.has(bone.bone) && !bone.direction && ['x','y','z'].every(axis =>
+              Number.isFinite(bone[axis]) && Math.abs(bone[axis])<=180))));
         if (!valid) throw new Error('Ungültige Gelenkdaten.');
         learnedMotions[name] = { description:String(msg.description || '').slice(0, 500), sourceHeight:1, frames };
         void persistMotionLibrary(learnedMotions)
@@ -1633,7 +1639,8 @@ function getCapabilities() {
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, skinToneAvailable:!!skinToneController?.available, skinTone:characterConfig?.SkinTone || null, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
+  const poseBones=[...new Set([...POSE_BONES].map(canonicalPoseBone))].filter(name=>!!motionBoneNode(name)).sort();
+  return { loaded: true, poseBones, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), wornGarments:wornGarmentRecords.filter(item => activeGarments.has(item.id)), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), sculptRegions:bodySculpt?.regions || [], sculpt:sculptSettings, skinToneAvailable:!!skinToneController?.available, skinTone:characterConfig?.SkinTone || null, anatomy:anatomyProxy?.variant || currentAvatarInput?.anatomy || 'none', anatomyError, genericAvatar, desktopLayout, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Restore saved motions before exposing capabilities to the agent.

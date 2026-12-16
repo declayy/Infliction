@@ -20,3 +20,17 @@ test('pose transitions clamp and ease at both endpoints', () => {
   assert.equal(poseBlend(2, 1), 1);
   assert.equal(poseBlend(0, 0), 1);
 });
+
+test('validates and expands per-hand finger curls and explicit joints', async()=>{
+  const {expandFingerPose}=await import('../renderer/companion/held_pose.js');
+  const pose=validateHeldPose({fingers:{left:{index:1,middle:.5},right:0},bones:[{bone:'Head',x:10}]});
+  assert.equal(pose.bones[0].x,10);
+  const expanded=expandFingerPose(pose.fingers);
+  assert.equal(expanded.length,21);
+  assert.equal(expanded.find(b=>b.bone==='LeftIndexProximal').z,-65);
+  assert.equal(expanded.find(b=>b.bone==='LeftMiddleIntermediate').z,-45);
+  assert.equal(validateHeldPose({fingers:{left:{index:2}}}),null);
+  assert.equal(validateHeldPose({fingers:{left:{unknown:1}}}),null);
+  assert.equal(validateHeldPose({bones:[{bone:'LeftThumbIntermediate'},{bone:'LeftThumbProximal'}]}),null);
+  assert.equal(validateHeldPose({bones:[{bone:'LeftThumbIntermediate'}]}).bones[0].bone,'LeftThumbProximal');
+});

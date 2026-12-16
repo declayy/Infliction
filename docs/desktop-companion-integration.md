@@ -450,3 +450,17 @@ materials are converted to standard glTF materials for portability. VRM
 expression, spring-bone and other VRM-specific extensions are not preserved
 in the GLB. The live avatar remains unchanged. Run `npm run test:export` from
 `frontend` for the Electron round-trip checks.
+### Finger poses and reference gestures
+
+Use `avatar.pose` with `fingers:{left:{index:1,middle:0.5},right:0}`
+to curl individual fingers. Values range from 0 to 1. Explicit joint rotations
+can be supplied in `bones` and take precedence. Check `capabilities.poseBones`
+for the joints available on the loaded rig.
+
+Reference motion capture also runs the bundled MediaPipe Hand Landmarker and
+associates detected hands with the body's wrists. Visible finger joints are
+retargeted along with the body. Occlusion, small hands in the image and unusual
+camera angles reduce accuracy. `npm run test:hand` checks the local models and
+`npm run test:fingers` checks pose and motion playback in Electron. Set
+`INFLICTION_HAND_TEST_IMAGE` to a local hand photograph to include image
+detection in the hand smoke test.
