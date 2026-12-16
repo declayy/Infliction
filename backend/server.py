@@ -733,6 +733,14 @@ async def companion_renderer_capabilities(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
+@app.post("/api/companion/renderer/activate")
+async def companion_renderer_activate() -> dict[str, bool]:
+    if not companion_bridge.capabilities.get("loaded"):
+        raise HTTPException(409, "Kein Infliction-Avatar geladen.")
+    companion_bridge.select_runtime("infliction-vrm")
+    return {"ok": True}
+
+
 @app.get("/api/tree")
 async def get_tree(depth: int = Query(1, ge=1, le=3)) -> list[dict]:
     """Wurzel des Projekts (lazy - nur oberste Ebene)."""

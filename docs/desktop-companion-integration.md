@@ -246,6 +246,13 @@ locally. It supplies bounded Ara modifier suggestions to the agent alongside
 the image. The agent can use these values with `avatar.generate` while
 preserving other character settings.
 
+For direct execution, attach one image and send `/avatar-fit`. The spoken
+phrase “Passe die Körperproportionen des Avatars an dieses Bild an” also
+executes the fit. Infliction generates and saves an Ara avatar, then selects
+the embedded runtime for subsequent commands. The fit starts from the last
+Ara character configuration, or the default seed if none exists. A separately
+imported VRM or GLB is replaced by the generated Ara avatar.
+
 The estimate requires visible shoulders and hips in a roughly frontal pose.
 It uses projected landmark distances, so perspective, clothing and bent or
 occluded limbs can bias the suggested values. It cannot infer hidden anatomy,

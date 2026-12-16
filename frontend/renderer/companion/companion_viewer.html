@@ -490,23 +490,40 @@ function loadVrm(url, requestId = null, generatedModel = null) {
   );
 }
 
-async function generateAvatar(input, options, requestId) {
-  if (typeof input === 'string') currentAvatarInput = input;
-  else if (input && typeof input === 'object') {
-    const merge = (base, patch) => {
-      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
-      const out = base && typeof base === 'object' && !Array.isArray(base) ? { ...base } : {};
-      for (const [key, value] of Object.entries(patch)) out[key] = value && typeof value === 'object' && !Array.isArray(value) ? merge(out[key], value) : value;
-      return out;
-    };
-    if ('params' in input && !('preset' in input) && (!('kind' in input) || input.kind === 'ara-character')) currentAvatarInput = merge(currentAvatarInput && typeof currentAvatarInput === 'object' && 'random' in currentAvatarInput ? {} : currentAvatarInput, input.params);
-    else if ('kind' in input || 'preset' in input) currentAvatarInput = { ...input, ...(input.params ? { params: merge({}, input.params) } : {}) };
-    else currentAvatarInput = merge(currentAvatarInput, input);
+let generatingAvatar = false;
+function mergeCharacter(base, patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+  const out = base && typeof base === 'object' && !Array.isArray(base) ? { ...base } : {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (['__proto__', 'constructor', 'prototype'].includes(key)) continue;
+    out[key] = value && typeof value === 'object' && !Array.isArray(value) ? mergeCharacter(out[key], value) : value;
   }
-  localStorage.setItem('inflictionAraCharacter', JSON.stringify(currentAvatarInput));
+  return out;
+}
+
+async function generateAvatar(input, options, requestId) {
+  if (generatingAvatar) {
+    postToHost({ event:'avatarGenerationError', requestId, message:'Eine Avatar-Erzeugung läuft bereits.' });
+    return;
+  }
+  generatingAvatar = true;
   showPlaceholder(false); setLoadingVisible(true, 5);
   try {
-    const character = await createCharacter(currentAvatarInput, {
+    let candidate = currentAvatarInput;
+    if (typeof input === 'string') candidate = input;
+    else if (input && typeof input === 'object') {
+      if ('preset' in input) candidate = { ...input };
+      else {
+        const patch = input.params && (!input.kind || input.kind === 'ara-character') ? input.params : input;
+        if (!candidate || typeof candidate !== 'object' || !('gender' in candidate)) {
+          const base = await createCharacter(candidate || { random:17 });
+          candidate = base.params;
+          base.dispose();
+        }
+        candidate = mergeCharacter(candidate, patch);
+      }
+    }
+    const character = await createCharacter(candidate, {
       ...(options && typeof options === 'object' ? options : {}),
       onProgress: (label, fraction) => {
         setLoadingVisible(true, Math.round(Math.max(0, Math.min(1, fraction)) * 100));
@@ -514,14 +531,16 @@ async function generateAvatar(input, options, requestId) {
       }
     });
     const bytes = character.glb instanceof Uint8Array ? character.glb : new Uint8Array(character.glb);
-    currentAvatarInput = character.params;
-    localStorage.setItem('inflictionAraCharacter', JSON.stringify(currentAvatarInput));
+    const resolved = character.params;
+    character.dispose();
     if (!window.parent?.infliction?.saveGeneratedAvatar) throw new Error('Speichern des generierten Avatars wird von dieser Infliction-Version nicht unterstützt.');
     let binary = '';
     const chunkSize = 0x8000;
     for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
     const base64 = btoa(binary);
-    const model = await window.parent.infliction.saveGeneratedAvatar({ name: currentAvatarInput.name || 'Infliction Avatar', base64 });
+    const model = await window.parent.infliction.saveGeneratedAvatar({ name: resolved.name || 'Infliction Avatar', base64 });
+    currentAvatarInput = resolved;
+    localStorage.setItem('inflictionAraCharacter', JSON.stringify(currentAvatarInput));
     const blob = new Blob([bytes], { type: 'model/gltf-binary' });
     const url = URL.createObjectURL(blob);
     loadVrm(url, requestId, { name: model?.name, format: model?.format });
@@ -529,7 +548,7 @@ async function generateAvatar(input, options, requestId) {
     setLoadingVisible(false, 0);
     showPlaceholder(!vrm);
     postToHost({ event: 'avatarGenerationError', requestId, message: String(error?.message || error).slice(0, 500) });
-  }
+  } finally { generatingAvatar = false; }
 }
 
 // ═══════════════════════════════════════════════════
