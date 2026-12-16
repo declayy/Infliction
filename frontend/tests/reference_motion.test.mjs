@@ -35,3 +35,23 @@ test('recognizes motion prompts and preserves video timestamps', () => {
   assert.equal(referenceMotionTimes([{referenceTime:2},{}]), undefined);
   assert.equal(referenceMotionTimes([{referenceTime:2},{referenceTime:1}]), undefined);
 });
+
+test('captures lateral pelvis and head orientation when ears are visible', () => {
+  const points=Array.from({length:33},()=>({x:0,y:0,z:0,visibility:1}));
+  Object.assign(points[23],{x:.2});Object.assign(points[24],{x:-.2});
+  Object.assign(points[11],{x:.3,y:-1});Object.assign(points[12],{x:-.3,y:-1});
+  Object.assign(points[7],{x:.1,y:-1.3,z:-.2});Object.assign(points[8],{x:-.1,y:-1.3,z:.2});
+  const pose=frameFromPose({worldLandmarks:[points],landmarks:[points]});
+  assert.ok(pose.bones.find(b=>b.bone==='Hips').axis.x>0);
+  assert.ok(pose.bones.find(b=>b.bone==='Neck').axis.z>0);
+  points[7].visibility=0;
+  assert.equal(frameFromPose({worldLandmarks:[points],landmarks:[points]}).bones.some(b=>b.bone==='Neck'),false);
+});
+
+test('smoothing retains a normalized lateral axis',()=>{
+  const sample=(time,z)=>({time,hipImage:{x:0,y:0},bones:[{bone:'Hips',
+    direction:{x:0,y:1,z:0},axis:{x:1,y:0,z}}]});
+  const axis=smoothPoseSamples([sample(0,0),sample(.05,1)],.1)[0].bones[0].axis;
+  assert.ok(axis.z>0);
+  assert.ok(Math.abs(Math.hypot(axis.x,axis.y,axis.z)-1)<1e-8);
+});

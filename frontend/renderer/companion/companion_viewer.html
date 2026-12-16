@@ -68,6 +68,7 @@ import { updateSculpt } from './body_sculpt.js';
 import { createBodySculpt } from './body_sculpt_mesh.js';
 import { attachAnatomyProxy, bakeAnatomy } from './anatomy_proxy.js';
 import { createSkinToneController } from './skin_tone.js';
+import { poseCorrection } from './pose_orientation.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -1094,7 +1095,19 @@ function bindPoseDirections(frames) {
     if (local.lengthSq() < 1e-8) continue;
     local.normalize().applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()).invert());
     const initial = local.clone().applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()));
-    bindings.set(bone.bone, { node, local, initial });
+    let localAxis = null, initialAxis = null;
+    if (bone.axis) {
+      const left = motionBoneNode('LeftUpperLeg'), right = motionBoneNode('RightUpperLeg');
+      if (left && right) {
+        initialAxis = left.getWorldPosition(new THREE.Vector3()).sub(right.getWorldPosition(new THREE.Vector3()));
+        initialAxis.addScaledVector(initial, -initialAxis.dot(initial));
+        if (initialAxis.lengthSq() > 1e-8) {
+          initialAxis.normalize();
+          localAxis = initialAxis.clone().applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()).invert());
+        } else initialAxis = null;
+      }
+    }
+    bindings.set(bone.bone, { node, local, initial, localAxis, initialAxis });
   }
   return bindings;
 }
@@ -1153,7 +1166,17 @@ function applyMotion(now) {
       }
       const world = node.getWorldQuaternion(new THREE.Quaternion());
       const current = binding.local.clone().applyQuaternion(world).normalize();
-      const correction = new THREE.Quaternion().setFromUnitVectors(current, target);
+      let currentAxis = null, targetAxis = null;
+      if (binding.localAxis && (from.axis || bone.axis)) {
+        const a = from.axis || bone.axis, b = bone.axis || from.axis;
+        currentAxis = binding.localAxis.clone().applyQuaternion(world).normalize();
+        targetAxis = new THREE.Vector3(a.x,a.y,a.z).lerp(new THREE.Vector3(b.x,b.y,b.z),t).normalize();
+        if (activeMotion.fade > 0) {
+          const f = Math.max(0, Math.min(1, elapsed / activeMotion.fade, (total - elapsed) / activeMotion.fade));
+          targetAxis.lerp(binding.initialAxis, 1 - f * f * (3 - 2 * f)).normalize();
+        }
+      }
+      const correction = poseCorrection(current, target, currentAxis, targetAxis);
       const parent = node.parent?.getWorldQuaternion(new THREE.Quaternion()) || new THREE.Quaternion();
       node.quaternion.copy(parent.invert().multiply(correction).multiply(world));
       continue;
@@ -1460,7 +1483,8 @@ function handleHostCommand(msg) {
         const valid = frames.every(frame => Number.isFinite(frame.duration) && frame.duration > 0 &&
           frame.root && ['x','y','z'].every(axis => Number.isFinite(frame.root[axis])) &&
           Array.isArray(frame.bones) && frame.bones.length > 0 && frame.bones.length <= 11 && frame.bones.every(bone =>
-            Object.hasOwn(POSE_CHILDREN, bone.bone) && bone.direction && ['x','y','z'].every(axis => Number.isFinite(bone.direction[axis]))));
+            Object.hasOwn(POSE_CHILDREN, bone.bone) && bone.direction && ['x','y','z'].every(axis => Number.isFinite(bone.direction[axis])) &&
+            (!bone.axis || ['x','y','z'].every(axis => Number.isFinite(bone.axis[axis])))));
         if (!valid) throw new Error('Ungültige Gelenkdaten.');
         learnedMotions[name] = { description:String(msg.description || '').slice(0, 500), sourceHeight:1, frames };
         void persistMotionLibrary(learnedMotions)

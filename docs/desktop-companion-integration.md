@@ -434,3 +434,10 @@ original textures and is saved with the avatar preferences. Lighting, makeup
 and image processing can affect the estimate. The adjustment is not baked into
 the exported GLB. Use `npm run test:skin` in the frontend directory to check
 texture preservation and reset with a generated avatar.
+### Reference motion orientation
+
+Pose capture also estimates pelvis and neck lateral axes from visible hips
+and ears. Playback aligns these axes with the rig to preserve turns and head
+tilts. Missing landmarks fall back to direction-only retargeting. The estimate
+can be affected by occlusion and camera perspective. Run `npm run test:pose`
+from `frontend` for the Electron rig playback check.

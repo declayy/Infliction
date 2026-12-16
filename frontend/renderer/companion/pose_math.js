@@ -20,6 +20,13 @@ export function frameFromPose(result) {
   const torso = direction(hips,shoulders);
   if (!torso) return null;
   const bones = [{bone:'Hips', direction:torso}];
+  const hipAxis = direction(points[24],points[23]);
+  if (hipAxis) bones[0].axis = hipAxis;
+  if ([7,8].every(i => visible(points[i]))) {
+    const ears = midpoint(points[7],points[8]);
+    const neck = direction(shoulders,ears), axis = direction(points[8],points[7]);
+    if (neck && axis) bones.push({bone:'Neck',direction:neck,axis});
+  }
   for (const [bone,from,to] of limbPairs) {
     if (!visible(points[from]) || !visible(points[to])) continue;
     const vector = direction(points[from],points[to]);
@@ -48,7 +55,19 @@ export function smoothPoseSamples(samples, radius = .075) {
         for (const axis of ['x','y','z']) sum[axis] += found.direction[axis]*w;
       }
       const length = Math.hypot(sum.x,sum.y,sum.z);
-      return {...bone, direction:length > 1e-5
+      const axisSum = {x:0,y:0,z:0};
+      if (bone.axis) {
+        for (const neighbor of neighbors) {
+          const axis = neighbor.bones.find(item => item.bone === bone.bone)?.axis;
+          if (!axis) continue;
+          for (const key of ['x','y','z']) axisSum[key] += axis[key]*weight(neighbor);
+        }
+      }
+      const axisLength = Math.hypot(axisSum.x,axisSum.y,axisSum.z);
+      const axis = bone.axis && axisLength > 1e-5 ? {
+        x:axisSum.x/axisLength,y:axisSum.y/axisLength,z:axisSum.z/axisLength
+      } : bone.axis;
+      return {...bone, ...(axis ? {axis} : {}), direction:length > 1e-5
         ? {x:sum.x/length,y:sum.y/length,z:sum.z/length} : bone.direction};
     });
     const hipImage = {x:0,y:0,z:0};
