@@ -13,6 +13,7 @@ export function stopSpeech() {
     try { previous.source.stop(); } catch (_) {}
   }
   previous.level(null);
+  previous.finish?.();
   if (previous.context) void previous.context.close().catch(() => {});
 }
 
@@ -60,6 +61,7 @@ export async function speakCompanion(text, language, onLevel) {
     source.onended = () => { if (id === generation) stopSpeech(); };
     source.start();
     current.frame = requestAnimationFrame(tick);
+    await new Promise(resolve => { current.finish = resolve; });
   } catch (error) {
     if (id !== generation) return;
     stopSpeech();

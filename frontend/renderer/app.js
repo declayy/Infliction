@@ -2310,6 +2310,15 @@ async function sendMessage(options = {}) {
   hideSlashMenu();
   const text = input.value.trim();
   const images = state.pendingImages || [];
+  const handsFreeCommand = text.toLowerCase().replace(/[.!]$/, "");
+  if (!images.length && ["/handsfree on", "freisprechen an", "/handsfree off", "freisprechen aus"].includes(handsFreeCommand)) {
+    input.value = "";
+    autoGrow();
+    if (handsFreeCommand.endsWith("on") || handsFreeCommand.endsWith("an")) void startCompanionHandsFree();
+    else stopCompanionHandsFree();
+    return;
+  }
+  if (companionHandsFree && !options.fromHandsFree) stopCompanionHandsFree();
   if (state.pendingImageLoads) { setStatus("Warte, bis die Referenzbilder eingelesen sind."); return; }
   if (!text && !images.length) return;
   let outputSchema = null;
@@ -2859,12 +2868,13 @@ async function sendMessage(options = {}) {
   $("#btnSend").disabled = false;
   $("#btnStop").classList.add("hidden");
   setAgentState("Agent bereit", false);
+  let speechFinished = null;
   if (options.companionVoice && companionSpeechEnabled() && terminalEvent && !requestError && !streamError && full) {
     const spoken = bubble.cloneNode(true);
     spoken.querySelectorAll("pre, code, button").forEach(node => node.remove());
     const text = spoken.textContent.replace(/\s+/g, " ").trim().slice(0, 1600);
     if (text) {
-      void import("./companion/speech_output.js").then(({ speakCompanion }) =>
+      speechFinished = import("./companion/speech_output.js").then(({ speakCompanion }) =>
         speakCompanion(text, (navigator.language || "").startsWith("en") ? "en" : "de",
           level => sendCompanionCommand({ cmd:"setSpeechLevel", level }))
       ).catch(error => setStatus("Sprachausgabe fehlgeschlagen: " + error.message));
@@ -2880,6 +2890,7 @@ async function sendMessage(options = {}) {
     traceHideTimer = null;
     hideTrace();
   }, 4000);
+  if (options.awaitSpeech && speechFinished) await speechFinished;
 }
 
 function autoGrow() {
@@ -6251,10 +6262,66 @@ function validateCompanionMotion(args) {
 
 let companionVoiceRecognition = null;
 let companionVoiceBusy = false;
+let companionHandsFree = null;
+function stopCompanionHandsFree() {
+  if (!companionHandsFree) return;
+  companionHandsFree.abort();
+  void import("./companion/speech_output.js").then(({ stopSpeech }) => stopSpeech());
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopCompanionHandsFree();
+});
+window.addEventListener("beforeunload", () => stopCompanionHandsFree());
+
+async function startCompanionHandsFree() {
+  if (companionHandsFree) return;
+  if (state.busy || companionVoiceRecognition) { setStatus("Bitte die laufende Eingabe zuerst abschließen."); return; }
+  const session = new AbortController();
+  companionHandsFree = session;
+  const buttons = [$("#companionStudioVoice"), $("#companionOverlayVoice")].filter(Boolean);
+  try {
+    const status = await api("/api/companion/speech/status");
+    if (!status.available) throw new Error("Lokales Whisper fehlt.");
+    const { recordCommand } = await import("./companion/voice_capture.js");
+    const { stopSpeech } = await import("./companion/speech_output.js");
+    stopSpeech();
+    buttons.forEach(button => button.classList.add("recording"));
+    while (!session.signal.aborted) {
+      setStatus("Freisprechen aktiv · Mikrofon hört zu. „Freisprechen aus“ beendet den Modus.");
+      const recording = await recordCommand({ auto:true, signal:session.signal,
+        onSpeech:() => setStatus("Sprache erkannt · Aufnahme läuft …") });
+      companionVoiceRecognition = recording;
+      const wav = await recording.finished;
+      companionVoiceRecognition = null;
+      if (session.signal.aborted) break;
+      if (!wav) continue;
+      setStatus("Whisper transkribiert lokal …");
+      const language = (navigator.language || "auto").split("-")[0].toLowerCase();
+      const result = await api("/api/companion/speech/transcribe?language=" + encodeURIComponent(language), {
+        method:"POST", headers:{ "Content-Type":"audio/wav" }, body:wav, timeoutMs:125000
+      });
+      if (session.signal.aborted) break;
+      const text = String(result.text || "").trim();
+      if (!text) continue;
+      if (/^(freisprechen aus|handsfree off)[.!]?$/i.test(text)) { session.abort(); break; }
+      const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
+      if (!prompt) throw new Error("Companion-Eingabe fehlt.");
+      prompt.value = text;
+      await sendCompanionOverlayPrompt({ fromHandsFree:true, awaitSpeech:true });
+    }
+  } catch (error) {
+    if (!session.signal.aborted) setStatus("Freisprechen fehlgeschlagen: " + (error?.message || String(error)));
+  } finally {
+    if (companionHandsFree === session) companionHandsFree = null;
+    companionVoiceRecognition = null;
+    buttons.forEach(button => button.classList.remove("recording"));
+    if (session.signal.aborted) setStatus("Freisprechen beendet.");
+  }
+}
 function companionSpeechEnabled() {
   return localStorage.getItem("inflictionCompanionSpeech") !== "off";
 }
-function sendCompanionOverlayPrompt() {
+function sendCompanionOverlayPrompt(options = {}) {
   const prompt = document.body.classList.contains("avatar-overlay")
     ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
   const input = $("#input");
@@ -6275,7 +6342,7 @@ function sendCompanionOverlayPrompt() {
   if (prompt.id === "companionOverlayPrompt") prompt.placeholder = "Companion per Prompt steuern …";
   const refs = $("#companionStudioRefs");
   if (refs) refs.textContent = "Referenzen werden an den Agenten gesendet …";
-  void sendMessage({ companionVoice:true });
+  return sendMessage({ companionVoice:true, fromHandsFree:options.fromHandsFree === true, awaitSpeech:options.awaitSpeech === true });
 }
 
 async function loadCompanionVideoReference(file) {
@@ -6376,6 +6443,7 @@ async function captureCompanionScreen() {
 }
 
 async function startCompanionVoiceInput() {
+  if (companionHandsFree) { stopCompanionHandsFree(); return; }
   if (companionVoiceRecognition) {
     companionVoiceRecognition.stop();
     return;

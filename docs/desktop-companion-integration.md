@@ -236,7 +236,12 @@ Infliction. Install the matching Windows release and a multilingual model
 from https://github.com/ggml-org/whisper.cpp and
 https://huggingface.co/ggerganov/whisper.cpp. Audio is processed locally and
 temporary files are removed after transcription. Microphone permission is
-required. Continuous wake-word detection is not implemented.
+required. Say or type `Freisprechen an` or `/handsfree on` to opt into
+hands-free turns. Speech pauses end a recording automatically. Listening
+resumes after the spoken reply finishes. Say `Freisprechen aus`, type
+`/handsfree off`, or click the microphone to stop. Listening also stops when
+the window is hidden. Detection uses audio energy and may need a quiet room.
+Wake-word detection is not implemented.
 
 Companion Studio and overlay replies are spoken using the installed Windows
 speech synthesizer. Say or type `Stimme aus` or `Stimme an` to change this
@@ -258,26 +263,37 @@ and `height`. Coordinates are normalized to the screen and height ranges from
 The browser raycast was tested with a VRM. Native Windows click-through and
 dragging still require verification in the Electron window.
 
-## Reference-based body proportions
+## Reference-based appearance
 
-When a prompt explicitly asks to change an avatar's appearance and has one
-reference image attached, the renderer also estimates visible body proportions
-locally. It supplies bounded Ara modifier suggestions to the agent alongside
-the image. The agent can use these values with `avatar.generate` while
-preserving other character settings.
+When a prompt asks to change an avatar's appearance, the renderer estimates
+visible body and facial proportions from up to eight reference images locally.
+It combines available measurements per feature using the median and supplies
+bounded Ara modifier suggestions to the agent.
 
-For direct execution, attach one image and send `/avatar-fit`. The spoken
+For direct execution, attach one or more images and send `/avatar-fit`. The spoken
 phrase “Passe die Körperproportionen des Avatars an dieses Bild an” also
 executes the fit. Infliction generates and saves an Ara avatar, then selects
 the embedded runtime for subsequent commands. The fit starts from the last
 Ara character configuration, or the default seed if none exists. A separately
 imported VRM or GLB is replaced by the generated Ara avatar.
 
-The estimate requires visible shoulders and hips in a roughly frontal pose.
-It uses projected landmark distances, so perspective, clothing and bent or
-occluded limbs can bias the suggested values. It cannot infer hidden anatomy,
-surface detail or clothing geometry. Two unit tests cover modifier bounds and
-rejection of occluded or sideways references.
+Body estimates require visible shoulders and hips in a roughly frontal pose.
+Face close-ups can supply facial estimates independently. Use images of the
+same character. Projected landmark distances can be biased by perspective,
+clothing, expression and occlusion. Hidden anatomy, surface detail and clothing
+geometry cannot be recovered from these measurements.
+
+## Avatar state and gaze
+
+Generated models are saved separately with their Ara parameters. Model-specific
+materials, morphs, outfits and imported clothing selections are stored under
+the app's user-data directory. New versions generated from an Ara character
+inherit its preferences. Reopening an imported model restores its own settings.
+
+Use `avatar.gaze` with `target` set to `camera`, `cursor`, `left`,
+`right`, `up`, `down` or `away`. An optional `duration` in seconds
+returns the gaze to the camera. VRM eye tracking requires a look-at component;
+generic humanoid GLBs can use the head movement when a head bone is mapped.
 
 ## Imported rigged clothing
 
