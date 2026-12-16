@@ -40,6 +40,12 @@ Infliction is the desktop work surface and orchestration layer; GustavosCompanio
 - Infliction probes GC's loopback bridge at `127.0.0.1:8378`. When GustavosCompanion is running and Unity is ready, status and avatar commands route to GC; otherwise the embedded Infliction VRM viewer remains available. GC morph/material/outfit/avatar capabilities are normalized for Infliction's agent and UI. `INFLICTION_GC_BRIDGE_URL` can select another loopback port.
 - The Companion panel's `GC starten` action checks for an existing GC bridge, then lets the user choose the published WPF executable once and remembers its path. It starts that app with its own directory as the working directory, allowing GC to start its colocated Unity player. The GC runtime remains an external prerequisite and is not bundled into Infliction's installer yet.
 
+### Local model profiles
+
+- The llama.cpp settings now provide direct profiles for the user's Qwen4 35B A3B Abliterated UD Q3 K XL and Gemma4 12B QAT Uncensored Balanced Q4 K M GGUF files under `F:\AIModels`, including each profile's matching vision projector. Selecting a profile fills in the model and projector paths; both use llama.cpp tool calling for companion actions.
+- The Qwen profile requests llama.cpp's built-in `draft-mtp` speculative decoding with a maximum of three draft tokens. The backend validates the option and refuses it if the selected server build does not expose the corresponding CLI flag. Gemma starts without speculative decoding. These profiles use one llama-server at a time; switching model stops the active server before loading the selected model.
+- The runtime binary is installed under `F:\AIModels\llama.cpp\b13357`. Qwen's two model shards together exceed the machine's 12 GiB VRAM, so llama.cpp's automatic layer fitting must leave some weights in system memory. Gemma is the smaller alternative. The profile defaults are operational starting points, not a guarantee of a particular generation speed or image-vision quality.
+
 ### Prompt-driven avatar generation slice
 
 - Infliction now vendors the browser build of Ara 3D Gen 0.29.1 in the companion viewer and includes its MIT notice. The viewer calls Ara's `createCharacter()` API, turns the generated character into a GLB, saves it under Electron `userData/companion-avatars`, and reloads it on later launches. The asset data is fetched from Ara's jsDelivr data package on first use; the renderer CSP permits that exact host and blob workers.

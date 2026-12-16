@@ -554,9 +554,11 @@
           <div class="local-model-settings">
             <h3>llama.cpp · lokale GGUF-Runtime</h3>
             <p class="provider-help">Startet llama-server ausschließlich an 127.0.0.1. Die GGUF-Datei wird vor dem Start geprüft. llama.cpp passt GPU-Layer und Kontext an den freien Gerätespeicher an; die VRAM-Reserve bleibt für Desktop und andere Programme frei.</p>
-            <label>llama-server-Datei <input id="llamaServerPath" type="text" value="E:\Models\llama.cpp\b12801\llama-server.exe" /></label>
-            <label>GGUF-Modell <input id="llamaModelPath" type="text" value="E:\Models\Qwythos-9B-v2\Qwythos-9B-v2-MTP-Q6_K.gguf" /></label>
-            <label>Vision-Projektor (optional) <input id="llamaMmprojPath" type="text" value="E:\Models\Qwythos-9B-v2\mmproj-Qwythos-9B-v2-BF16.gguf" /></label>
+            <label>Lokales Modellprofil <select id="llamaModelProfile"><option value="qwen4">Qwen4 35B A3B Abliterated UD Q3 K XL</option><option value="gemma4">Gemma4 12B QAT Uncensored Balanced Q4 K M</option></select></label>
+            <p class="provider-help">Profile verwenden die vorhandenen GGUFs in F:\AIModels. Qwen benötigt mehr Systemspeicher als die RTX 3060 mit 12 GB VRAM allein bereitstellt; Gemma ist die passendere Option, wenn Qwen beim Laden an Speichergrenzen stößt.</p>
+            <label>llama-server-Datei <input id="llamaServerPath" type="text" value="F:\AIModels\llama.cpp\b13357\llama-server.exe" /></label>
+            <label>GGUF-Modell <input id="llamaModelPath" type="text" /></label>
+            <label>Vision-Projektor (optional) <input id="llamaMmprojPath" type="text" /></label>
             <label>Kontextgröße <input id="llamaContext" type="number" min="256" max="1048576" value="8192" /></label>
             <label>CPU-Threads <input id="llamaThreads" type="number" min="1" max="256" placeholder="Automatisch" /></label>
             <label>GPU-Layer <input id="llamaGpuLayers" type="text" value="auto" placeholder="auto, all oder 0–1024" /></label>
@@ -571,6 +573,7 @@
             <p class="provider-help">Prompt-Cache ist standardmäßig aktiv. Prefix-Reuse ist standardmäßig aus (0) und versucht erst ab der eingestellten Blockgröße gemeinsame Prompt-Präfixe wiederzuverwenden. Er benötigt den Prompt-Cache.</p>
             <label class="row"><input type="checkbox" id="llamaUncensoredConfirm" /><span>Ich bestätige, dass ich dieses lokale Modell freigebe</span></label>
             <label class="row"><input type="checkbox" id="llamaToolCalling" /><span>Werkzeugaufrufe für diese Instanz erlauben</span></label>
+            <label class="row"><input type="checkbox" id="llamaMtp" /><span>Qwen4 MTP-Entwurf aktivieren (bis zu 3 spekulative Tokens)</span></label>
             <div class="provider-actions">
               <button id="llamaStart" type="button">llama-server starten</button>
               <button id="llamaStop" type="button">Runtime beenden</button>

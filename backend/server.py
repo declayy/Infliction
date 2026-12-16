@@ -490,6 +490,8 @@ class LlamaCppStartReq(BaseModel):
     port: int = Field(default=9931, ge=1024, le=65535)
     uncensored_confirmed: bool = False
     tool_calling: bool = False
+    spec_type: Literal["none", "draft-mtp"] = "none"
+    spec_draft_n_max: int = Field(default=3, ge=1, le=16)
 
     @model_validator(mode="after")
     def validate_prefix_cache_requires_prompt_cache(self):

@@ -7292,9 +7292,69 @@ def command_tool(
 
 
 # ======================================================== TOOL DEFINITIONS
+def _companion_avatar_schema(query: str = "", *, offset: int = 0, limit: int = 60) -> str:
+    """Return Ara's shipped character schema compactly, with searchable body-detail IDs."""
+    bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    schema_path = bundle_root / "frontend" / "renderer" / "companion" / "vendor" / "ara3d" / "character-schema.json"
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8-sig"))
+        fields = schema["properties"]["params"]["properties"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return json.dumps({"ok": False, "error": f"Ara3D-Charakterschema nicht verfügbar: {exc}"}, ensure_ascii=False)
+    q = str(query or "").strip().casefold()
+    try:
+        offset, limit = max(0, min(5000, int(offset))), max(1, min(80, int(limit)))
+    except (TypeError, ValueError):
+        offset, limit = 0, 60
+    modifiers = fields.get("modifiers", {}).get("properties", {})
+    if not q:
+        overview = []
+        for name, spec in fields.items():
+            if name == "modifiers":
+                overview.append({"field": name, "type": "object", "count": len(modifiers), "hint": "Query a body area such as head, shoulder, torso, breast, hands or legs for exact detail IDs."})
+                continue
+            enum = spec.get("enum") or spec.get("items", {}).get("enum") or []
+            overview.append({"field": name, "type": spec.get("type"), "range": [spec.get("minimum"), spec.get("maximum")] if "minimum" in spec else None, "enumCount": len(enum), "description": spec.get("description", "")})
+        return json.dumps({"ok": True, "schema": "Ara3D character v1", "usage": "Pass partial params to avatar.generate; unchanged values are retained. Query this tool for exact asset IDs and allowed values before changing appearance.", "fields": overview}, ensure_ascii=False)
+    aliases = {
+        "clothes": ("outfit", "top", "jacket", "bottom", "underwear", "accessories", "garmentStyles", "shoes", "hat"),
+        "clothing": ("outfit", "top", "jacket", "bottom", "underwear", "accessories", "garmentStyles", "shoes", "hat"),
+        "wardrobe": ("outfit", "top", "jacket", "bottom", "underwear", "accessories", "garmentStyles", "shoes", "hat"),
+        "body": ("gender", "age", "muscle", "weight", "height", "proportions", "breastSize", "breastFirmness", "modifiers"),
+        "face": ("eyes", "eyebrows", "eyelashes", "makeup", "lipstick", "browShave", "teeth", "tongue", "expression", "modifiers"),
+        "hair": ("hair", "hairColor", "hairTint", "facialHair", "beardColor"),
+    }
+    wanted_fields = aliases.get(q, ())
+    matching_fields = []
+    for name, spec in fields.items():
+        if name == "modifiers":
+            continue
+        enum = spec.get("enum") or spec.get("items", {}).get("enum") or []
+        haystack = " ".join((name, spec.get("description", ""), *[str(item) for item in enum])).casefold()
+        if name in wanted_fields or q in haystack:
+            matching_fields.append({"field": name, "type": spec.get("type"), "range": [spec.get("minimum"), spec.get("maximum")] if "minimum" in spec else None, "enum": enum if enum else None, "description": spec.get("description", "")})
+    modifier_rows = []
+    for name, spec in modifiers.items():
+        haystack = f"{name} {spec.get('description', '')}".casefold()
+        if q in {"modifier", "modifiers", "details", "detail"} or q in haystack or (q in {"body", "face"} and any(part in haystack for part in ("body", "head", "face"))):
+            modifier_rows.append({"id": name, "description": spec.get("description", ""), "range": [spec.get("minimum", -1), spec.get("maximum", 1)]})
+    page = modifier_rows[offset:offset + limit]
+    result = {"ok": True, "query": q, "fields": matching_fields[:30], "modifiers": page, "modifierCount": len(modifier_rows), "offset": offset, "nextOffset": offset + len(page) if offset + len(page) < len(modifier_rows) else None}
+    encoded = json.dumps(result, ensure_ascii=False)
+    while page and len(encoded) > MAX_TOOL_RESULT - 300:
+        page = page[:max(1, len(page) // 2)]
+        result["modifiers"] = page
+        result["nextOffset"] = offset + len(page)
+        encoded = json.dumps(result, ensure_ascii=False)
+    return encoded
+
+
 def companion_control_tool(*, action: str = "status", command: str = "", arguments: dict[str, Any] | None = None) -> str:
     """Query the active GC/Infliction avatar runtime or send it a prompt-driven command."""
     from companion_bridge import bridge
+    if action == "schema":
+        args = arguments or {}
+        return _companion_avatar_schema(str(args.get("query", "")), offset=args.get("offset", 0), limit=args.get("limit", 60))
     if action == "status":
         from gc_companion_adapter import status as gc_status
         active = gc_status()
@@ -7321,13 +7381,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "companion_control",
-            "description": "Steuert den Desktop Companion in Infliction oder GustavosCompanion. Zuerst status abrufen. avatar.generate erzeugt im Infliction-Viewer ein rigged 3D-Modell aus Ara3D-Parametern; arguments.character kann ein Ara3D preset string, ein CharacterInput-Objekt oder ein partielles params-Objekt mit zu ändernden Feldern sein. Übersetze Beschreibung und Referenzbilder in passende Ara3D-Schemawerte und erhalte unveränderte Felder aus capabilities.generator.currentCharacter (bei aktivem GC unter status.infliction.capabilities.generator). Optional arguments.options für Ara3D-Generierungsoptionen. avatar.set lädt VRM/GLB; avatar.customize setzt gemeldete Morphs/Materialien; avatar.outfit wechselt vorhandene Outfitgruppen; avatar.learn_motion speichert Bewegungen; avatar.play_motion spielt sie ab; avatar.desktop_mode schaltet das Desktopoverlay.",
+            "description": "Steuert den Desktop Companion in Infliction oder GustavosCompanion. action=status zeigt Runtimes. Vor Avatarerstellung/-änderung action=schema mit query=body, face, hair, clothes, shoulder, hip oder nose aufrufen; das liefert exakte Ara3D-IDs und erlaubte Werte (bei vielen Treffern mit offset weiterblättern). avatar.generate erzeugt im Infliction-Viewer ein rigged 3D-Modell; arguments.character kann ein Ara3D preset string, ein CharacterInput-Objekt oder ein partielles params-Objekt sein. Übersetze Beschreibung und Referenzbilder in Schemawerte und erhalte unveränderte Werte aus capabilities.generator.currentCharacter (bei aktivem GC unter status.infliction.capabilities.generator). Optional arguments.options für Ara3D-Generierungsoptionen. avatar.set lädt VRM/GLB; avatar.customize setzt gemeldete Morphs/Materialien; avatar.outfit wechselt vorhandene Outfitgruppen; avatar.learn_motion speichert Bewegungen; avatar.play_motion spielt sie ab; avatar.desktop_mode schaltet das Desktopoverlay.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["status", "command"]},
+                    "action": {"type": "string", "enum": ["status", "schema", "command"]},
                     "command": {"type": "string", "enum": ["avatar.set", "avatar.generate", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]},
-                    "arguments": {"type": "object", "description": "avatar.generate: character ist ein Ara3D preset string oder gültiges CharacterInput-/params-Objekt aus dem Ara3D character schema; capabilities.generator.currentCharacter hält den aktuellen Stand. avatar.set: lokaler Pfad zu VRM/GLB/GC-Modell. avatar.customize: gemeldete Morph-Namen → Werte -1..1 und Materialien → #RRGGBB. avatar.outfit: gemeldeter Outfitname. avatar.learn_motion: name, description und 2–10 zeitliche Frames mit Humanoid bones. avatar.play_motion: Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: Gesichtsausdruck."}
+                    "arguments": {"type": "object", "description": "action=schema: query (z.B. shoulder, hair, outfit, face oder modifier), offset, limit. avatar.generate: character ist ein Ara3D preset string, {kind:'ara-character',version:1,preset,params} oder ein partielles params-Objekt; status.generator.currentCharacter ist der aktuelle Stand. avatar.set: lokaler Pfad zu VRM/GLB/GC-Modell. avatar.customize: gemeldete Morph-Namen → Werte -1..1 und Materialien → #RRGGBB. avatar.outfit: gemeldeter Outfitname. avatar.learn_motion: name, description und 2–10 zeitliche Frames mit Humanoid bones. avatar.play_motion: Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: Gesichtsausdruck."}
                 },
                 "required": ["action"]
             }

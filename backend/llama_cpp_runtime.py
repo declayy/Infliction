@@ -583,6 +583,7 @@ class LlamaCppRuntime:
         cache_type_v: str = "f16", cache_prompt: bool = True,
         cache_reuse: int = 0, reranking: bool = False,
         slots_enabled: bool = True, slot_save_path: str | None = None,
+        spec_type: str = "none", spec_draft_n_max: int = 3,
     ) -> list[str]:
         command, _ = cls._build_command_with_model_info(
             server_path, model_path, mmproj_path=mmproj_path,
@@ -594,6 +595,7 @@ class LlamaCppRuntime:
             cache_prompt=cache_prompt, cache_reuse=cache_reuse,
             reranking=reranking, slots_enabled=slots_enabled,
             slot_save_path=slot_save_path,
+            spec_type=spec_type, spec_draft_n_max=spec_draft_n_max,
         )
         return command
 
@@ -608,6 +610,7 @@ class LlamaCppRuntime:
         cache_type_v: str = "f16", cache_prompt: bool = True,
         cache_reuse: int = 0, reranking: bool = False,
         slots_enabled: bool = True, slot_save_path: str | None = None,
+        spec_type: str = "none", spec_draft_n_max: int = 3,
     ) -> tuple[list[str], dict[str, Any]]:
         server = cls._file(server_path, "llama-server")
         model = cls._file(model_path, "GGUF-Modell")
@@ -648,6 +651,10 @@ class LlamaCppRuntime:
             raise LlamaCppRuntimeError("Prefix-Cache-Wiederverwendung setzt Prompt-Caching voraus.")
         if type(slots_enabled) is not bool:
             raise LlamaCppRuntimeError("Slot-Monitoring muss ein boolescher Wert sein.")
+        if spec_type not in {"none", "draft-mtp"}:
+            raise LlamaCppRuntimeError("Spekulativer Decoding-Typ muss none oder draft-mtp sein.")
+        if type(spec_draft_n_max) is not int or not 1 <= spec_draft_n_max <= 16:
+            raise LlamaCppRuntimeError("Die maximale Zahl spekulativer Tokens muss zwischen 1 und 16 liegen.")
         resolved_slot_save_path = None
         if slot_save_path is not None:
             candidate = Path(slot_save_path).expanduser()
@@ -709,6 +716,8 @@ class LlamaCppRuntime:
             command.extend(("--mmproj", str(mmproj)))
         if tool_calling:
             command.append("--jinja")
+        if spec_type == "draft-mtp":
+            command.extend(("--spec-type", spec_type, "--spec-draft-n-max", str(spec_draft_n_max)))
         if reranking:
             command.extend(("--embedding", "--pooling", "rank", "--reranking"))
         return command, template_info
@@ -724,6 +733,7 @@ class LlamaCppRuntime:
         cache_prompt: bool = True, cache_reuse: int = 0,
         reranking: bool = False, slots_enabled: bool = True,
         slot_save_path: str | None = None,
+        spec_type: str = "none", spec_draft_n_max: int = 3,
     ) -> dict[str, Any]:
         if not reranking and uncensored_confirmed is not True:
             raise LlamaCppRuntimeError("Bestätige ausdrücklich, dass du dieses lokale Modell freigibst.")
@@ -752,8 +762,13 @@ class LlamaCppRuntime:
             cache_prompt=cache_prompt, cache_reuse=cache_reuse,
             reranking=reranking, slots_enabled=slots_enabled,
             slot_save_path=str(resolved_slot_save_path) if resolved_slot_save_path else None,
+            spec_type=spec_type, spec_draft_n_max=spec_draft_n_max,
         )
         help_text = self._server_help_text(command[0])
+        if spec_type == "draft-mtp" and not re.search(
+            r"(?m)^\s*--spec-type(?:\s|,|$)", help_text,
+        ):
+            raise LlamaCppRuntimeError("Diese llama-server-Version unterstützt kein draft-mtp.")
         command, clear_flash_environment = self._prepare_flash_attention_option(
             command, help_text, flash_attention,
         )

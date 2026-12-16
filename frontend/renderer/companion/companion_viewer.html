@@ -393,7 +393,7 @@ async function generateAvatar(input, options, requestId) {
       for (const [key, value] of Object.entries(patch)) out[key] = value && typeof value === 'object' && !Array.isArray(value) ? merge(out[key], value) : value;
       return out;
     };
-    if ('params' in input && !('kind' in input) && !('preset' in input)) currentAvatarInput = merge(currentAvatarInput && typeof currentAvatarInput === 'object' && 'random' in currentAvatarInput ? {} : currentAvatarInput, input.params);
+    if ('params' in input && !('preset' in input) && (!('kind' in input) || input.kind === 'ara-character')) currentAvatarInput = merge(currentAvatarInput && typeof currentAvatarInput === 'object' && 'random' in currentAvatarInput ? {} : currentAvatarInput, input.params);
     else if ('kind' in input || 'preset' in input) currentAvatarInput = { ...input, ...(input.params ? { params: merge({}, input.params) } : {}) };
     else currentAvatarInput = merge(currentAvatarInput, input);
   }

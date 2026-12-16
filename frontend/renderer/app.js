@@ -8,11 +8,26 @@ const API = /^https?:$/.test(window.location.protocol)
 const DEFAULT_MODEL = "qwythos-v2-mtp-q6k:latest";
 const PREVIOUS_DEFAULT_MODEL = "qwythos-v2-q4km:latest";
 const LEGACY_DEFAULT_MODEL = "pdurlej/qwythos-9b-claude-mythos-5-1m:Q4_K_M";
+const LOCAL_LLAMA_PROFILES = {
+  qwen4: {
+    label: "Qwen4 35B A3B Abliterated UD Q3 K XL",
+    modelPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\UD-Q3_K_XL\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf",
+    mmprojPath: "F:\\AIModels\\Qwen4-35B-A3B-Abliterated-UD-Q3_K_XL\\mmproj-BF16.gguf",
+    context: 8192, specType: "draft-mtp", specDraftNMax: 3,
+  },
+  gemma4: {
+    label: "Gemma4 12B QAT Uncensored Balanced Q4 K M",
+    modelPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf",
+    mmprojPath: "F:\\AIModels\\Gemma4-12B-QAT-Uncensored-Balanced-Q4_K_M\\mmproj-Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-BF16.gguf",
+    context: 16384, specType: "none", specDraftNMax: 3,
+  },
+};
 const DEFAULT_LLAMA_CPP_SETTINGS = {
-  serverPath: "E:\\Models\\llama.cpp\\b12801\\llama-server.exe",
-  modelPath: "E:\\Models\\Qwythos-9B-v2\\Qwythos-9B-v2-MTP-Q6_K.gguf",
-  mmprojPath: "E:\\Models\\Qwythos-9B-v2\\mmproj-Qwythos-9B-v2-BF16.gguf",
-  context: 8192,
+  profile: "qwen4",
+  serverPath: "F:\\AIModels\\llama.cpp\\b13357\\llama-server.exe",
+  modelPath: LOCAL_LLAMA_PROFILES.qwen4.modelPath,
+  mmprojPath: LOCAL_LLAMA_PROFILES.qwen4.mmprojPath,
+  context: LOCAL_LLAMA_PROFILES.qwen4.context,
   threads: "",
   gpuLayers: "auto",
   gpuFitTargetMiB: 1024,
@@ -22,7 +37,9 @@ const DEFAULT_LLAMA_CPP_SETTINGS = {
   cacheTypeV: "f16",
   cachePrompt: true,
   cacheReuse: 0,
-  toolCalling: false,
+  toolCalling: true,
+  specType: LOCAL_LLAMA_PROFILES.qwen4.specType,
+  specDraftNMax: LOCAL_LLAMA_PROFILES.qwen4.specDraftNMax,
 };
 
 const $ = (s) => document.querySelector(s);
@@ -128,6 +145,14 @@ try {
     state.settings.llamaCpp = savedLlama && typeof savedLlama === "object" && !Array.isArray(savedLlama)
       ? { ...DEFAULT_LLAMA_CPP_SETTINGS, ...savedLlama }
       : { ...DEFAULT_LLAMA_CPP_SETTINGS };
+    if (!savedLlama || savedLlama.modelPath === "E:\\Models\\Qwythos-9B-v2\\Qwythos-9B-v2-MTP-Q6_K.gguf") {
+      state.settings.llamaCpp = { ...DEFAULT_LLAMA_CPP_SETTINGS };
+    } else if (savedLlama.serverPath === "E:\\Models\\llama.cpp\\b12801\\llama-server.exe") {
+      state.settings.llamaCpp.serverPath = DEFAULT_LLAMA_CPP_SETTINGS.serverPath;
+    }
+    if (!Object.hasOwn(LOCAL_LLAMA_PROFILES, state.settings.llamaCpp.profile)) {
+      state.settings.llamaCpp.profile = state.settings.llamaCpp.modelPath === LOCAL_LLAMA_PROFILES.gemma4.modelPath ? "gemma4" : "qwen4";
+    }
   }
   if (!savedSettings || typeof savedSettings !== "object" || !("think" in savedSettings)) {
     state.settings.think = null;
@@ -242,6 +267,7 @@ function persistSettings() {
 
 function loadLlamaCppForm() {
   const settings = state.settings.llamaCpp;
+  $("#llamaModelProfile").value = settings.profile || "qwen4";
   $("#llamaServerPath").value = settings.serverPath;
   $("#llamaModelPath").value = settings.modelPath;
   $("#llamaMmprojPath").value = settings.mmprojPath;
@@ -256,6 +282,23 @@ function loadLlamaCppForm() {
   $("#llamaCachePrompt").checked = settings.cachePrompt;
   $("#llamaCacheReuse").value = String(settings.cacheReuse);
   $("#llamaToolCalling").checked = settings.toolCalling;
+  $("#llamaMtp").checked = settings.specType === "draft-mtp";
+}
+
+function selectLlamaModelProfile(profileId) {
+  const profile = LOCAL_LLAMA_PROFILES[profileId];
+  if (!profile) return;
+  const settings = state.settings.llamaCpp;
+  settings.profile = profileId;
+  settings.modelPath = profile.modelPath;
+  settings.mmprojPath = profile.mmprojPath;
+  settings.context = profile.context;
+  settings.specType = profile.specType;
+  settings.specDraftNMax = profile.specDraftNMax;
+  settings.toolCalling = true;
+  loadLlamaCppForm();
+  persistSettings();
+  void loadLlamaCppStatus();
 }
 
 function persistLlamaCppForm() {
@@ -266,6 +309,7 @@ function persistLlamaCppForm() {
     Number($("#llamaCacheReuse").value) || 0)) : 0;
   if (!cachePrompt) $("#llamaCacheReuse").value = "0";
   state.settings.llamaCpp = {
+    profile: $("#llamaModelProfile").value,
     serverPath: $("#llamaServerPath").value.trim().slice(0, 4000),
     modelPath: $("#llamaModelPath").value.trim().slice(0, 4000),
     mmprojPath: $("#llamaMmprojPath").value.trim().slice(0, 4000),
@@ -281,6 +325,8 @@ function persistLlamaCppForm() {
     cachePrompt,
     cacheReuse,
     toolCalling: $("#llamaToolCalling").checked,
+    specType: $("#llamaMtp").checked ? "draft-mtp" : "none",
+    specDraftNMax: 3,
   };
   persistSettings();
 }
@@ -4668,6 +4714,11 @@ async function startLlamaCpp() {
   }
   button.disabled = true;
   try {
+    const activeRuntime = await api("/api/llama-cpp/status", { timeoutMs: 5000 });
+    if (activeRuntime?.running) {
+      await api("/api/llama-cpp/stop", { method: "POST" });
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
     const result = await api("/api/llama-cpp/start", {
       method: "POST",
       body: JSON.stringify({
@@ -4687,6 +4738,8 @@ async function startLlamaCpp() {
         port: 9931,
         uncensored_confirmed: true,
         tool_calling: $("#llamaToolCalling").checked,
+        spec_type: state.settings.llamaCpp.specType,
+        spec_draft_n_max: state.settings.llamaCpp.specDraftNMax,
       }),
     });
     const status = $("#llamaRuntimeStatus");
@@ -4924,11 +4977,12 @@ async function loadSettings({ updateWorkspace = true } = {}) {
 function bindSettings() {
   appearanceController.bind();
   loadLlamaCppForm();
+  $("#llamaModelProfile")?.addEventListener("change", (event) => selectLlamaModelProfile(event.target.value));
   for (const id of [
     "llamaServerPath", "llamaModelPath", "llamaMmprojPath", "llamaContext",
     "llamaThreads", "llamaGpuLayers", "llamaGpuFitTarget",
     "llamaFitContextMin", "llamaFlashAttention", "llamaCacheTypeK",
-    "llamaCacheTypeV", "llamaCachePrompt", "llamaCacheReuse", "llamaToolCalling",
+    "llamaCacheTypeV", "llamaCachePrompt", "llamaCacheReuse", "llamaToolCalling", "llamaMtp",
   ]) {
     $("#" + id).addEventListener("change", persistLlamaCppForm);
   }
