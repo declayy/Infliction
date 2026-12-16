@@ -408,12 +408,7 @@ function setLoadingVisible(show, pct) {
   else       el.classList.remove('active');
 }
 
-function loadVrm(url) {
-  if (vrm) {
-    scene.remove(vrm.scene);
-    VRMUtils.deepDispose(vrm.scene);
-    vrm = null;
-  }
+function loadVrm(url, requestId = null, generatedModel = null) {
   showPlaceholder(false);
   setLoadingVisible(true, 0);
 
@@ -421,6 +416,12 @@ function loadVrm(url) {
     url,
     (gltf) => {
       const loaded = gltf.userData.vrm;
+      if (vrm) {
+        activeMotion = null;
+        scene.remove(vrm.scene);
+        VRMUtils.deepDispose(vrm.scene);
+        vrm = null;
+      }
 
       genericAvatar = !loaded;
       avatarMixer = null;
@@ -466,7 +467,11 @@ function loadVrm(url) {
 
       setLoadingVisible(false, 100);
 
-      postToHost({ event: 'vrmLoaded', capabilities: getCapabilities() });
+      postToHost({ event: 'vrmLoaded', requestId, capabilities: getCapabilities() });
+      if (generatedModel) {
+        URL.revokeObjectURL(url);
+        postToHost({ event: 'avatarGenerated', requestId, model: generatedModel });
+      }
     },
     (prog) => {
       const pct = prog.total > 0 ? (prog.loaded / prog.total * 100) : 50;
@@ -475,8 +480,12 @@ function loadVrm(url) {
     (err) => {
       console.error('VRM load error:', err);
       setLoadingVisible(false, 0);
-      showPlaceholder(true);
-      postToHost({ event: 'vrmError', message: String(err) });
+      showPlaceholder(!vrm);
+      postToHost({ event: 'vrmError', requestId, message: String(err) });
+      if (generatedModel) {
+        URL.revokeObjectURL(url);
+        postToHost({ event: 'avatarGenerationError', requestId, message: String(err) });
+      }
     }
   );
 }
@@ -515,8 +524,7 @@ async function generateAvatar(input, options, requestId) {
     const model = await window.parent.infliction.saveGeneratedAvatar({ name: currentAvatarInput.name || 'Infliction Avatar', base64 });
     const blob = new Blob([bytes], { type: 'model/gltf-binary' });
     const url = URL.createObjectURL(blob);
-    loadVrm(url);
-    postToHost({ event: 'avatarGenerated', requestId, model: { name: model?.name, format: model?.format } });
+    loadVrm(url, requestId, { name: model?.name, format: model?.format });
   } catch (error) {
     setLoadingVisible(false, 0);
     showPlaceholder(!vrm);
@@ -752,7 +760,7 @@ function handleHostCommand(msg) {
   if (!msg || typeof msg !== 'object') return;
   switch (msg.cmd) {
     case 'loadVrm':
-      loadVrm(msg.url);
+      loadVrm(msg.url, msg.requestId);
       break;
     case 'generateAvatar':
       void generateAvatar(msg.input, msg.options, msg.requestId);

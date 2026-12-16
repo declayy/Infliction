@@ -14,6 +14,15 @@ class CompanionBridge:
         self.cancelled: set[str] = set()
         self.lock = threading.Lock()
         self.capabilities: dict = {"loaded": False}
+        self.active_runtime: str | None = None
+
+    def select_runtime(self, runtime: str) -> None:
+        with self.lock:
+            self.active_runtime = runtime
+
+    def selected_runtime(self) -> str | None:
+        with self.lock:
+            return self.active_runtime
 
     def submit(self, command: str, arguments: dict, timeout: float = 20.0) -> dict:
         command_id = uuid.uuid4().hex

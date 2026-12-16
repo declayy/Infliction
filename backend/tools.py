@@ -7358,29 +7358,59 @@ def companion_control_tool(*, action: str = "status", command: str = "", argumen
     if action == "status":
         from gc_companion_adapter import status as gc_status
         active = gc_status()
+        selected = bridge.selected_runtime()
         if active and active.get("connected"):
-            active["infliction"] = {"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), "capabilities": bridge.capabilities}
-            return json.dumps(active, ensure_ascii=False)
-        return json.dumps({"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities}, ensure_ascii=False)
+            effective = selected if selected == "infliction-vrm" and bridge.capabilities.get("viewerReady") else "gustavoscompanion"
+            return json.dumps({**active, "activeRuntime": effective, "infliction": {"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), "capabilities": bridge.capabilities}}, ensure_ascii=False)
+        return json.dumps({"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities, "activeRuntime": "infliction-vrm" if bridge.capabilities.get("viewerReady") else None}, ensure_ascii=False)
     elif action == "command":
         if command not in {"avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"}:
             return "Unbekannter Companion-Befehl."
-        if command != "avatar.generate":
-            args = arguments or {}
-            local_caps = bridge.capabilities
-            local_motion = command == "avatar.play_motion" and str(args.get("name", "")) in local_caps.get("motions", [])
-            local_garments = command == "avatar.visibility" and bool(args.get("targets")) and all(
-                str(target).casefold() in {str(name).casefold() for name in local_caps.get("garmentMeshes", [])}
-                for target in args.get("targets", [])
-            )
-            prefer_embedded = local_caps.get("viewerReady") and local_caps.get("loaded") and (local_motion or local_garments)
-            if not prefer_embedded:
-                from gc_companion_adapter import command as gc_command
-                forwarded = gc_command(command, args)
-                if forwarded is not None:
-                    return json.dumps(forwarded, ensure_ascii=False)
-        timeout = 240.0 if command == "avatar.generate" else 20.0
-        return json.dumps(bridge.submit(command, arguments or {}, timeout), ensure_ascii=False)
+        args = arguments or {}
+        local_caps = bridge.capabilities
+        local_ready = bool(local_caps.get("viewerReady"))
+        local_loaded = local_ready and bool(local_caps.get("loaded"))
+        from gc_companion_adapter import command as gc_command, status as gc_status
+        gc = gc_status()
+        gc_commands = set(gc.get("capabilities", {}).get("commands", [])) if gc and gc.get("connected") else set()
+        selected = bridge.selected_runtime()
+        local_commands = {"avatar.set", "avatar.generate", "avatar.customize", "avatar.visibility", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"}
+        local_motion = command == "avatar.play_motion" and str(args.get("name", "")) in local_caps.get("motions", [])
+        targets = args.get("targets")
+        garment_names = {str(name).casefold() for name in local_caps.get("garmentMeshes", [])}
+        local_garments = command == "avatar.visibility" and isinstance(targets, list) and bool(targets) and all(
+            str(target).casefold() in garment_names for target in targets
+        )
+        local_glb = command == "avatar.set" and str(args.get("path", "")).casefold().endswith(".glb")
+        gc_asset = command == "avatar.set" and str(args.get("path", "")).casefold().endswith((".bundle", ".unity3d"))
+        frames = args.get("frames")
+        local_root_motion = command == "avatar.learn_motion" and isinstance(frames, list) and any(
+            isinstance(frame, dict) and "root" in frame for frame in frames
+        )
+        prefer_local = local_ready and (
+            command == "avatar.generate" or local_glb or
+            (not gc_asset and selected == "infliction-vrm" and command in local_commands) or
+            (local_loaded and (local_motion or local_garments or local_root_motion))
+        )
+        if (local_glb and not local_ready) or (gc_asset and command not in gc_commands):
+            return json.dumps({"ok": False, "error": "Für dieses Avatarformat ist die benötigte Runtime nicht verfügbar."}, ensure_ascii=False)
+        if local_root_motion and not local_loaded:
+            return json.dumps({"ok": False, "error": "Root-Motion benötigt einen geladenen Infliction-Avatar."}, ensure_ascii=False)
+        if selected == "infliction-vrm" and local_ready and command not in local_commands:
+            return json.dumps({"ok": False, "error": f"{command} ist für den aktiven Infliction-Avatar nicht verfügbar."}, ensure_ascii=False)
+        if not prefer_local and command in gc_commands:
+            forwarded = gc_command(command, args)
+            if forwarded is not None:
+                if command == "avatar.set" and forwarded.get("ok"):
+                    bridge.select_runtime("gustavoscompanion")
+                return json.dumps(forwarded, ensure_ascii=False)
+        if not local_ready or command not in local_commands:
+            return json.dumps({"ok": False, "error": f"Kein verfügbarer Companion unterstützt {command} in diesem Zustand."}, ensure_ascii=False)
+        timeout = 240.0 if command == "avatar.generate" else 45.0 if command == "avatar.set" else 20.0
+        result = bridge.submit(command, args, timeout)
+        if command in {"avatar.set", "avatar.generate"} and result.get("ok"):
+            bridge.select_runtime("infliction-vrm")
+        return json.dumps(result, ensure_ascii=False)
     else:
         return "action muss status oder command sein."
 

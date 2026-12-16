@@ -5957,7 +5957,9 @@ let companionBlobUrl = null;
 let companionModelLoadRequested = false;
 let companionCapabilities = { loaded: false, morphs: [], materials: [], expressions: [], outfits: [], motions: [] };
 const pendingAvatarGenerations = new Map();
+const pendingAvatarLoads = new Map();
 const pendingMotionSaves = new Map();
+let companionCapabilitiesPublished = Promise.resolve();
 function sendCompanionCommand(command) {
   const frame = $("#companionViewer");
   if (!frame?.contentWindow) return false;
@@ -5976,14 +5978,14 @@ async function openCompanionAvatar() {
   }
 }
 
-function loadCompanionModel(model) {
-  if (!model?.base64) return;
+function loadCompanionModel(model, requestId = null) {
+  if (!model?.base64) return false;
   const binary = Uint8Array.from(atob(model.base64), (char) => char.charCodeAt(0));
   if (companionBlobUrl) URL.revokeObjectURL(companionBlobUrl);
   companionBlobUrl = URL.createObjectURL(new Blob([binary], { type: "model/gltf-binary" }));
   const label = $("#companionAvatarLabel");
   if (label) label.textContent = `Lade ${model.name} …`;
-  sendCompanionCommand({ cmd: "loadVrm", url: companionBlobUrl });
+  return sendCompanionCommand({ cmd: "loadVrm", url: companionBlobUrl, requestId });
 }
 
 async function loadSavedCompanionModel() {
@@ -6009,10 +6011,20 @@ function handleCompanionViewerMessage(event) {
     const status = $("#companionStatus");
     if (status) { status.textContent = "Avatar aktiv · Morphs " + (message.capabilities?.morphs?.length ?? 0) + " · Materialien " + (message.capabilities?.materials?.length ?? 0); status.classList.add("online"); }
     $("#companionAvatarLabel").textContent = "";
-    void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ ...(message.capabilities || {}), viewerReady: true }) }).catch(() => {});
+    companionCapabilitiesPublished = api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ ...(message.capabilities || {}), viewerReady: true }) }).catch(() => {});
+    if (message.requestId && pendingAvatarLoads.has(message.requestId)) {
+      const pending = pendingAvatarLoads.get(message.requestId);
+      pendingAvatarLoads.delete(message.requestId);
+      void companionCapabilitiesPublished.finally(() => pending(true));
+    }
     if (companionBlobUrl) { URL.revokeObjectURL(companionBlobUrl); companionBlobUrl = null; }
   }
   if (message.event === "vrmError") {
+    if (message.requestId && pendingAvatarLoads.has(message.requestId)) {
+      const pending = pendingAvatarLoads.get(message.requestId);
+      pendingAvatarLoads.delete(message.requestId);
+      pending(false);
+    }
     const status = $("#companionStatus");
     if (status) { status.textContent = `VRM konnte nicht geladen werden: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
   }
@@ -6045,7 +6057,11 @@ function handleCompanionViewerMessage(event) {
   }
   if (message.event === "avatarGenerated" || message.event === "avatarGenerationError") {
     const pending = pendingAvatarGenerations.get(message.requestId);
-    if (pending) { pendingAvatarGenerations.delete(message.requestId); pending(message); }
+    if (pending) {
+      pendingAvatarGenerations.delete(message.requestId);
+      if (message.event === "avatarGenerated") void companionCapabilitiesPublished.finally(() => pending(message));
+      else pending(message);
+    }
     if (message.event === "avatarGenerated") {
       const label = $("#companionAvatarLabel");
       if (label) label.textContent = message.model?.name ? `Erzeugt: ${message.model.name}` : "Avatar erzeugt";
@@ -6239,7 +6255,14 @@ async function pollCompanionCommands() {
       if (task.command === "avatar.set") {
         try {
           const model = await window.infliction?.loadAvatarPath?.(args.path);
-          if (model) { loadCompanionModel(model); result = true; }
+          if (model) result = await new Promise((resolve) => {
+            const requestId = task.id;
+            const timer = window.setTimeout(() => { pendingAvatarLoads.delete(requestId); resolve(false); }, 35000);
+            pendingAvatarLoads.set(requestId, (loaded) => { window.clearTimeout(timer); resolve(loaded); });
+            if (!loadCompanionModel(model, requestId)) {
+              window.clearTimeout(timer); pendingAvatarLoads.delete(requestId); resolve(false);
+            }
+          });
           else result = false;
         } catch (error) { result = false; }
       } else if (task.command === "avatar.generate") {
