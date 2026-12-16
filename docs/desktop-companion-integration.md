@@ -561,6 +561,16 @@ The generator extracts a shell from compatible skinned body surfaces,
 retaining skin weights and morph targets. It offsets the shell from the body
 and restores it from avatar preferences. Existing outfit meshes can be
 hidden using `avatar.visibility` when needed. The cuts are fitted shells with
-open edges. They do not include seams, fabric simulation, skirts, collars or
-arbitrary garment topology. Fit and clipping depend on the source mesh.
+open edges. They do not include seams, fabric simulation, collars or arbitrary garment topology. Fit and clipping depend on the source mesh.
 Run `npm run test:tailor` for the Electron avatar and lifecycle check.
+
+### Flared skirts and dresses
+
+`avatar.tailor` also accepts `skirt` and `dress`. Set `length` from 0.35 to
+1.75 in hip-to-knee distance units. The skirt is a continuous flared mesh
+with procedural pleats and weights for the pelvis and legs. A dress combines
+the skirt with the fitted short-sleeve upper surface. The geometry is saved
+through the garment configuration and regenerated when the avatar loads.
+The skirt has no cloth simulation and can intersect the legs in wide poses.
+The Electron smoke test checks geometry, normalized weights, skeleton
+response and creation/removal for all available cuts.

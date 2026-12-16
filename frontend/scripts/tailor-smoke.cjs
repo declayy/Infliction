@@ -33,7 +33,32 @@ http.createServer((req,res)=>{
  fs.readFile(file,(err,b)=>{
   if(err){res.writeHead(404).end();return;}
   if(file.endsWith('companion_viewer.html')){
-   const hook="window.__tailorTest=async()=>{const {createTailoredGarment,GARMENT_STYLES}=await import('./tailored_garment.js');const counts=[];for(const style of GARMENT_STYLES){const g=createTailoredGarment(vrm,rawGarmentBone,{style,color:'#336699'});counts.push(g.meshes.reduce((n,m)=>n+m.geometry.index.count,0));g.dispose();}return counts;};";
+   const hook=`window.__tailorTest=async()=>{
+     const {createTailoredGarment,GARMENT_STYLES}=await import('./tailored_garment.js');
+     const counts=[];
+     for(const style of GARMENT_STYLES){
+       const g=createTailoredGarment(vrm,rawGarmentBone,{style,color:'#336699',...(['skirt','dress'].includes(style)?{length:1.5}:{})});
+       for(const mesh of g.meshes){
+         const weights=mesh.geometry.attributes.skinWeight;
+         for(let i=0;i<weights.count;i++){
+           const sum=[0,1,2,3].reduce((n,j)=>n+weights.getComponent(i,j),0);
+           if(!Number.isFinite(sum)||Math.abs(sum-1)>.001) throw Error('Invalid skin weights '+style);
+         }
+         if(style==='skirt'){
+           const THREE=await import('three'), bone=rawGarmentBone('hips');
+           vrm.scene.updateMatrixWorld(true);
+           const p=new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,0);
+           const before=mesh.applyBoneTransform(0,p.clone());
+           bone.position.x+=.1;vrm.scene.updateMatrixWorld(true);
+           const after=mesh.applyBoneTransform(0,p.clone());
+           bone.position.x-=.1;vrm.scene.updateMatrixWorld(true);
+           if(before.distanceTo(after)<.01)throw Error('Skirt does not follow skeleton');
+         }
+       }
+       counts.push(g.meshes.reduce((n,m)=>n+m.geometry.index.count,0));g.dispose();
+     }
+     return counts;
+   }; `;
    b=Buffer.from(b.toString().replace('// Signal ready',hook+'// Signal ready'));
   }
   res.setHeader('Content-Type',/\.(m?js)$/.test(file)?'text/javascript':/\.html$/.test(file)?'text/html':/\.wasm$/.test(file)?'application/wasm':'application/octet-stream');res.end(b);

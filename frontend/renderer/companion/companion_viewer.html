@@ -458,7 +458,7 @@ async function activateAvatarPreferences(id, generation) {
       }
     } catch (_) {}
   }
-  tailoredRecords = Array.isArray(preferences?.tailoredGarments) ? preferences.tailoredGarments.slice(0,5) : [];
+  tailoredRecords = Array.isArray(preferences?.tailoredGarments) ? preferences.tailoredGarments.slice(0,7) : [];
   characterConfig = preferences?.characterConfig || null;
   heldPoseValues = preferences?.heldPose && typeof preferences.heldPose === 'object' ? preferences.heldPose : {};
   studioScene = updateSceneSettings(DEFAULT_SCENE, preferences?.scene || {reset:true}) || {...DEFAULT_SCENE};
