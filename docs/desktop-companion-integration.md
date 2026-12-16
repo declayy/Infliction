@@ -358,3 +358,14 @@ mouth morphs on generic GLB models. Playback samples the timeline against
 the audio context clock. If timed synthesis fails, the existing WAV and
 amplitude-based lip sync remain available. Viseme mapping is approximate and
 depends on the avatar's expression rig.
+
+### Reference motion from chat and voice
+
+Attach an ordered image sequence or a video and say “Mach diese Bewegung
+nach” or use `/avatar-motion MyMove`. The embedded viewer estimates joints
+locally, saves the motion and starts playback. Videos up to 120 seconds
+are sampled at up to 15 frames per second with a 600-frame limit.
+Camera-space landmarks are converted to avatar coordinates and a short
+time window reduces video jitter. Occluded joints and depth translation
+remain limited by the source footage. Image sequences use 0.25 seconds
+per frame unless timestamps from the same video are available.

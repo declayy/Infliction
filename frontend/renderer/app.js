@@ -2245,7 +2245,7 @@ function renderPendingImage() {
   $("#imageName").textContent = images.length === 1 ? image.name : `${images.length} Referenzbilder: ${images.map((item) => item.name).join(", ")}`;
 }
 
-function loadImageFile(file, order = state.pendingImages.length) {
+function loadImageFile(file, order = state.pendingImages.length, referenceTime = null, referenceVideo = null) {
   const allowed = new Set(["image/png", "image/jpeg", "image/webp"]);
   if (!allowed.has(file.type) || file.size > 8 * 1024 * 1024) {
     setStatus("Nur PNG, JPEG oder WebP bis 8 MiB werden unterstützt.");
@@ -2271,7 +2271,8 @@ function loadImageFile(file, order = state.pendingImages.length) {
       setStatus("Das Bild ist ungültig oder zu groß.");
       return;
     }
-    state.pendingImages.push({ name: file.name, mimeType: file.type, data, dataUrl, size: file.size, order: reservedOrder });
+    state.pendingImages.push({ name: file.name, mimeType: file.type, data, dataUrl, size: file.size, order: reservedOrder,
+      ...(Number.isFinite(referenceTime) ? {referenceTime} : {}), ...(referenceVideo ? {referenceVideo} : {}) });
     state.pendingImages.sort((a, b) => a.order - b.order);
     renderPendingImage();
     setStatus("Bild angehängt. Es wird ausschließlich lokal analysiert.");
@@ -2307,6 +2308,31 @@ async function fitAvatarFromReference(images) {
   if (result.event !== "avatarGenerated") throw new Error(result.message || "Avatar-Erzeugung fehlgeschlagen.");
   await api("/api/companion/renderer/activate", { method:"POST" });
   return shape;
+}
+
+async function learnReferenceMotion(images, intent, description) {
+  if (!companionCapabilities.loaded) throw new Error("Lade zuerst einen Infliction-Avatar.");
+  const video = images[0]?.referenceVideo;
+  const useVideo = video && images.every(image => image.referenceVideo === video);
+  if (!useVideo && images.length < 2) throw new Error("Mindestens zwei geordnete Referenzbilder sind erforderlich.");
+  const { referenceMotionFiles, referenceMotionTimes } = await import("./companion/reference_motion.js");
+  const { capturePoseImages, capturePoseMotion } = await import("./companion/pose_capture.js");
+  const motion = useVideo ? await capturePoseMotion(video, setStatus)
+    : await capturePoseImages(referenceMotionFiles(images), setStatus, {times:referenceMotionTimes(images)});
+  if (intent.name) motion.name = intent.name;
+  motion.description = description.slice(0, 500);
+  const requestId = "reference-motion-" + Date.now();
+  const saved = await new Promise(resolve => {
+    const timer = window.setTimeout(() => { pendingMotionSaves.delete(requestId); resolve(false); }, 30000);
+    pendingMotionSaves.set(requestId, ok => { window.clearTimeout(timer); resolve(ok); });
+    if (!sendCompanionCommand({cmd:"learnPoseMotion", ...motion, requestId})) {
+      window.clearTimeout(timer); pendingMotionSaves.delete(requestId); resolve(false);
+    }
+  });
+  if (!saved) throw new Error("Die Bewegung konnte nicht gespeichert werden.");
+  await api("/api/companion/renderer/activate", {method:"POST"});
+  sendCompanionCommand({cmd:"playMotion", name:motion.name});
+  return motion;
 }
 
 async function sendMessage(options = {}) {
@@ -2385,6 +2411,29 @@ async function sendMessage(options = {}) {
     return;
   }
 
+  if (/^\/avatar-motion(?:\s|$)/i.test(text) ||
+      (images.length && /beweg|motion|pose|gestik|gesture/i.test(text))) {
+    const { referenceMotionIntent } = await import("./companion/reference_motion.js");
+    const intent = referenceMotionIntent(text);
+    if (!intent && /^\/avatar-motion/i.test(text)) {
+      setStatus("Syntax: /avatar-motion optionaler_Name"); return;
+    }
+    if (intent) {
+      referenceShapePending = true;
+      try {
+        const motion = await learnReferenceMotion(images, intent, text);
+        addMessage("user", escapeHtml(text) + images.map(image => `<img class="chat-image" src="${image.dataUrl}" alt="Referenz">`).join(""));
+        addMessage("assistant", `Bewegung „${escapeHtml(motion.name)}“ gespeichert und abgespielt.`);
+        if (state.pendingImages === images && input.value.trim() === text) {
+          input.value = ""; state.pendingImages = []; state.pendingImageBytes = 0;
+          state.pendingImageGeneration++; renderPendingImage(); autoGrow();
+        }
+        setStatus("Referenzbewegung gespeichert.");
+      } catch (error) { setStatus("Bewegung fehlgeschlagen: " + (error?.message || String(error))); }
+      finally { referenceShapePending = false; }
+      return;
+    }
+  }
   const directFit = text.toLowerCase() === "/avatar-fit" ||
     /^(?:passe (?:die )?körperproportionen (?:des avatars |meines avatars )?an (?:dieses |das )?bild an|avatar körperproportionen an (?:dieses |das )?bild anpassen|(?:fit|match) (?:the )?avatar(?:'s)? (?:body )?proportions to (?:this |the )?(?:image|picture))[.!]?$/i.test(text);
   if (directFit) {
@@ -6467,7 +6516,7 @@ async function loadCompanionVideoReference(file) {
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
       if (!blob) throw new Error("Video-Frame konnte nicht als Bild gespeichert werden.");
-      loadImageFile(new File([blob], `${file.name}-frame-${String(index + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }), startOrder + index);
+      loadImageFile(new File([blob], `${file.name}-frame-${String(index + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }), startOrder + index, time, file);
       state.pendingVideoReservations = Math.max(0, state.pendingVideoReservations - 1);
       reservedFrames -= 1;
     }

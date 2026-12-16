@@ -2,39 +2,7 @@ import { FilesetResolver, PoseLandmarker } from './vendor/mediapipe/vision_bundl
 
 const wasmPath = new URL('./vendor/mediapipe/wasm', import.meta.url).href;
 const modelPath = new URL('./vendor/mediapipe/pose_landmarker_full.task', import.meta.url).href;
-const limbPairs = [
-  ['LeftUpperArm', 11, 13], ['LeftLowerArm', 13, 15],
-  ['RightUpperArm', 12, 14], ['RightLowerArm', 14, 16],
-  ['LeftUpperLeg', 23, 25], ['LeftLowerLeg', 25, 27], ['LeftFoot', 27, 31],
-  ['RightUpperLeg', 24, 26], ['RightLowerLeg', 26, 28], ['RightFoot', 28, 32],
-];
-
-function midpoint(a, b) {
-  return { x:(a.x + b.x) / 2, y:(a.y + b.y) / 2, z:(a.z + b.z) / 2 };
-}
-function direction(a, b) {
-  const x = b.x - a.x, y = a.y - b.y, z = a.z - b.z;
-  const length = Math.hypot(x, y, z);
-  return length > 1e-5 ? { x:x / length, y:y / length, z:z / length } : null;
-}
-function visible(point) { return point && (point.visibility ?? 1) >= 0.45; }
-export function frameFromPose(result) {
-  const points = result.worldLandmarks?.[0], image = result.landmarks?.[0];
-  if (!points || !image || ![11, 12, 23, 24].every(i => visible(points[i]))) return null;
-  const hips = midpoint(points[23], points[24]), shoulders = midpoint(points[11], points[12]);
-  const torso = direction(hips, shoulders);
-  if (!torso) return null;
-  const bones = [{ bone:'Hips', direction:torso }];
-  for (const [bone, from, to] of limbPairs) {
-    if (!visible(points[from]) || !visible(points[to])) continue;
-    const vector = direction(points[from], points[to]);
-    if (vector) bones.push({ bone, direction:vector });
-  }
-  const hipImage = midpoint(image[23], image[24]);
-  const visibleY = [0, 27, 28, 31, 32].filter(i => visible(image[i])).map(i => image[i].y);
-  const height = visibleY.length > 1 ? Math.max(...visibleY) - Math.min(...visibleY) : 0;
-  return { bones, hipImage, height };
-}
+import {frameFromPose, smoothPoseSamples} from './pose_math.js';
 
 function waitForVideo(video, event) {
   return new Promise((resolve, reject) => {
@@ -53,8 +21,9 @@ export async function createLandmarker(runningMode) {
     minPoseDetectionConfidence:0.5, minPosePresenceConfidence:0.5, minTrackingConfidence:0.5,
   });
 }
-function buildMotion(samples, fileName, sampled) {
+function buildMotion(samples, fileName, sampled, interval = 0) {
   if (samples.length < 2) throw new Error('Zu wenige sichtbare Körperposen erkannt. Der ganze Körper sollte im Bild sein.');
+  if (interval > 0) samples = smoothPoseSamples(samples, Math.min(.35, interval * 1.65));
   const origin = samples[0].hipImage;
   const height = Math.max(0.1, samples[0].height || 0.6);
   const frames = samples.map((sample, index) => ({
@@ -76,10 +45,10 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
     const loaded = waitForVideo(video, 'loadeddata');
     video.src = url;
     await loaded;
-    if (!Number.isFinite(video.duration) || video.duration < 0.2 || video.duration > 60) throw new Error('Für Motion Capture muss das Video 0,2 bis 60 Sekunden lang sein.');
+    if (!Number.isFinite(video.duration) || video.duration < 0.2 || video.duration > 120) throw new Error('Für Motion Capture muss das Video 0,2 bis 120 Sekunden lang sein.');
     onProgress('Lade lokale Pose-Erkennung …');
     landmarker = await createLandmarker('VIDEO');
-    const count = Math.min(600, Math.max(2, Math.ceil(video.duration * 10)));
+    const count = Math.min(600, Math.max(2, Math.ceil(video.duration * 15)));
     const samples = [];
     const end = Math.max(0, video.duration - 0.002);
     for (let index = 0; index < count; index++) {
@@ -99,7 +68,7 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
         await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
-    return buildMotion(samples, file.name, count);
+    return buildMotion(samples, file.name, count, end / (count - 1));
   } finally {
     landmarker?.close();
     video.removeAttribute('src');
@@ -108,7 +77,7 @@ export async function capturePoseMotion(file, onProgress = () => {}) {
   }
 }
 
-export async function capturePoseImages(files, onProgress = () => {}) {
+export async function capturePoseImages(files, onProgress = () => {}, options = {}) {
   const images = Array.from(files || []).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric:true }));
   if (images.length < 2 || images.length > 60 || images.some(file => !['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)) {
     throw new Error('Wähle 2 bis 60 PNG-, JPEG- oder WebP-Bilder mit höchstens 8 MiB je Bild.');
@@ -124,12 +93,12 @@ export async function capturePoseImages(files, onProgress = () => {}) {
         const pose = frameFromPose(landmarker.detect(bitmap));
         if (pose) {
           pose.hipImage.x *= bitmap.width / bitmap.height;
-          samples.push({ time:index * 0.25, ...pose });
+          samples.push({ time:options.times?.[index] ?? index * 0.25, ...pose });
         }
       } finally { bitmap.close(); }
       onProgress(`Erkenne Gelenke … ${index + 1}/${images.length}`);
       await new Promise(resolve => setTimeout(resolve, 0));
     }
-    return buildMotion(samples, images[0].name.replace(/\d+\.[^.]+$/, '') || 'Bilder', images.length);
+    return buildMotion(samples, options.name || images[0].name.replace(/\d+\.[^.]+$/, '') || 'Bilder', images.length);
   } finally { landmarker?.close(); }
 }

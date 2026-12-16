@@ -1374,10 +1374,10 @@ function handleHostCommand(msg) {
         if (!valid) throw new Error('Ungültige Gelenkdaten.');
         learnedMotions[name] = { description:String(msg.description || '').slice(0, 500), sourceHeight:1, frames };
         void persistMotionLibrary(learnedMotions)
-          .then(() => postToHost({ event:'motionLearned', name, source:'pose' }))
-          .catch(error => postToHost({ event:'motionSaveError', name, message:String(error?.message || error).slice(0, 300) }));
+          .then(() => postToHost({ event:'motionLearned', name, source:'pose', requestId:msg.requestId }))
+          .catch(error => postToHost({ event:'motionSaveError', name, requestId:msg.requestId, message:String(error?.message || error).slice(0, 300) }));
       } catch (error) {
-        postToHost({ event:'motionImportError', message:String(error?.message || error).slice(0, 300) });
+        postToHost({ event:'motionSaveError', requestId:msg.requestId, message:String(error?.message || error).slice(0, 300) });
       }
       break;
     }
