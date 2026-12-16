@@ -285,7 +285,7 @@ function persistLlamaCppForm() {
 
 const ACTIVITY_GROUPS = Object.freeze({
   workspace: ["explorer", "search", "git", "inspect"],
-  agent: ["agents", "memory", "plan", "knowledge", "browser"],
+  agent: ["companion", "agents", "memory", "plan", "knowledge", "browser"],
   review: ["selfreview", "checkpoints", "debug"],
   tools: ["tools", "mcp", "lab", "platform"],
 });
@@ -5747,7 +5747,7 @@ async function planRequest(action) {
 // Alle Werte aus dem Chat-Stream sind untrusted: nur Whitelists, textContent
 // und escapeHtml. Nie rohe Event-Strings in innerHTML geben.
 const UI_PANELS = new Set([
-  "explorer", "search", "selfreview", "knowledge", "lab", "git",
+  "explorer", "search", "selfreview", "knowledge", "lab", "git", "companion",
   "settings", "chat", "projects", "browser", "agents", "checkpoints",
   "memory", "mcp", "plan", "tools", "debug", "platform", "terminal",
   "tasks", "schedule", "plugins", "profiles", "costs", "quality",
@@ -5845,6 +5845,21 @@ function browserResultText(result) {
   if (typeof result === "string") return result;
   try { return JSON.stringify(result, null, 2); }
   catch (_) { return String(result); }
+}
+
+async function refreshCompanionStatus() {
+  const status = $("#companionStatus");
+  if (!status) return;
+  status.textContent = "Verbindungsstatus wird geladen…";
+  status.classList.remove("err", "online");
+  try {
+    const result = await api("/api/companion/status", { timeoutMs: 5000 });
+    status.textContent = result.connected ? "Verbunden · Unity-Avatar bereit" : "GC läuft · Unity-Avatar noch nicht bereit";
+    status.classList.toggle("online", !!result.connected);
+  } catch (error) {
+    status.textContent = "Nicht verbunden · GustavosCompanion öffnen";
+    status.classList.add("err");
+  }
 }
 
 function setBrowserStatus(text, isError = false) {
@@ -6349,6 +6364,8 @@ function bindUI() {
     })
   );
 
+  $("#companionRefresh")?.addEventListener("click", () => void refreshCompanionStatus());
+
   // Activity navigation
   document.querySelectorAll("[data-activity-group]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -6396,6 +6413,7 @@ function bindUI() {
       if (b.dataset.panel === "lab") {
         startLabEvents();
       }
+      if (b.dataset.panel === "companion") void refreshCompanionStatus();
       if (b.dataset.panel === "selfreview") {
         renderSelfReviewFiles();
       }

@@ -1,0 +1,163 @@
+# Desktop companion: code audit and integration plan
+
+## Product direction
+
+Infliction is the desktop work surface and orchestration layer; GustavosCompanion (GC1/GC2 in the conversation) is the existing embodied companion runtime. The desired experience follows the supplied Astra screenshot: a persistent, expressive desktop character beside a capable workspace, with chat and voice as direct controls. Astra is a product/UX reference only. The companion remains an opt-in view/runtime so that the editor is still useful when Unity is stopped.
+
+## Repository findings
+
+| Project | Runtime and structure | Useful capabilities | Integration role |
+| --- | --- | --- | --- |
+| Kuro | Python/PySide6; separated brain, providers, memory, tools, voice, activity and cat rig | Multi-provider failover, tool loop, reminders/focus, memory, local voice, safe approval boundary, procedural 2D pet | Interaction patterns and a lightweight fallback avatar |
+| Avatar (ARPAHLS) | Electron/React/Three.js; VRM renderer, motion deck and local agent bus/MCP | VRM/VRMA, avatar catalog and switching, expressions, environments, loopback commands | Reference for renderer/agent protocol boundaries |
+| Desktop Kanojo | Python/PySide6 + Live2D/WebView; router, layered memory, perception and voice modules | Local model routing, episodic/semantic recall, screen-awareness controls, expression mapping | Reference for privacy-aware proactive awareness and layered memory |
+| Mana | Tauri/React + Node/C# components; local model and media adapters | Local Whisper/llama.cpp, voice interruption, image-aware chat, Live2D and VRM | Reference for local-first provider adapters and multimodal pipeline |
+| CapriCore | Electron; isolated renderer, controllers, local model/memory, worker processes and avatar modules | Capability-bound screen capture, approvals/action journal, reminders, desktop actions, avatar reactions | Reference for process boundaries, recovery and privilege controls |
+| OpenMimicry | Modular Python core with React/TypeScript + Tauri desktop adapters | Stable contracts between LLM, memory, tasks, vision, voice and avatar engines | Reference for keeping integrations swappable |
+| Infliction | Electron renderer + FastAPI backend; provider router, Ollama/local models, streamed agent/tool loop, workspace tools, MCP and project memory | Strong existing coding agent, controlled tools, local-first providers, project context, reflection and research | Primary desktop shell and orchestration brain |
+| GustavosCompanion | WPF .NET 10 host + Unity 3D player; C# brain, memory, relationship, character, voice, RAG and tool services | Existing VRM/DAZ rendering, character config, emotion, pose, outfit, scene and lip-sync controls | Existing embodied companion and avatar runtime |
+
+### Important implementation details found in GC
+
+- `Companion3D` owns the Unity lifecycle and forwards ViewModel events to `UnityBridge`.
+- `UnityBridge` launches the Unity player, embeds its HWND, and sends newline-delimited JSON through the `GustavosCompanion3D` named pipe.
+- Unity's `PipeServer` dispatches those JSON lines on the main thread. `CompanionEntry` handles commands such as `loadVrm`, `setEmotion`, `setOutfit`, and scene/pose changes.
+- `CompanionToolService` already describes a broad set of companion actions for Ollama tool calling. GC already has character creation, pose and morph libraries, relationship/memory services, STT/TTS, and audio-amplitude lip sync.
+- The clean integration seam is therefore above the existing pipe: Infliction calls a narrow local bridge hosted by the GC WPF process; GC keeps ownership of Unity and its renderer.
+
+### Important implementation details found in Infliction
+
+- The agent receives tool schemas and dispatches through the validated `ToolRegistry` in `backend/tools.py`.
+- `analysis_policy.py` classifies mutating tool calls and provides a per-action read-only exception. This allows companion status to stay read-only while avatar changes remain an explicit mutation.
+- The FastAPI backend is already local to the desktop app. The Electron renderer communicates with it through its existing API, so no renderer-to-Unity or renderer-to-arbitrary-process privilege is needed.
+
+## Source-level feature notes
+
+These are architectural notes from the checked-out source, intended to guide the integration. They distinguish shipped/working paths from optional or explicitly incomplete modules.
+
+### Kuro
+
+- **Layout:** `app/brain.py` drives conversation/tool turns; `providers.py` adapts model APIs; `memory.py` owns persistent local recall; `tools.py` centralizes actions; `controller.py` and `launcher.py` own app lifecycle; `voice.py` owns speech; `features.py` gates optional modes. UI pieces live under `app/ui/`.
+- **Avatar:** The cat is drawn procedurally from a small rig rather than loaded as an arbitrary character asset. `cat_rig.py` owns bones/IK/locomotion and spring motion; the rest of the UI renders the pet, HUD and radial actions. This is a practical lightweight fallback when Unity/VRM cannot start.
+- **Assistant:** Provider failover, streaming output, local/cloud speech, screen/document scans, timers/reminders, study and focus modes, daily briefing and tool loops are arranged around a single local assistant. User-sensitive desktop actions have an approval boundary; the design is useful for action governance, not for copying the exact pet implementation.
+
+### Avatar (ARPAHLS)
+
+- **Layout:** Electron main process owns the desktop window and local services; React/Three.js owns the VRM scene. Motion assets and avatar rendering are separated from the command surface. `electron/agent-bus.cjs` and `mcp-server.cjs` form a local control adapter.
+- **Avatar:** Real VRM models, VRMA clips, lighting and environment are first-class. Catalog selection and VRoid Hub flows are separate from renderer state. Lip sync follows audio amplitude and should not be mistaken for phoneme-level visemes.
+- **Control:** Commands use a loopback-only local bus for state, avatar, animation and environment operations. This is the closest design analogy to connecting Infliction to a separately hosted GC runtime.
+
+### Desktop Kanojo
+
+- **Layout:** Qt owns the native window and settings; `core/brain/router.py` separates model/provider decisions; `core/memory/` separates working context, episodic/vector retrieval and durable facts; `core/voice/` and `core/perception/` isolate audio and screen capture; `live2d/` hosts the character presentation.
+- **Avatar:** Live2D expressions are mapped from emotion state; presentation is driven by assistant state rather than a free-form render command.
+- **Assistant:** Screen awareness runs on a schedule but includes privacy controls such as blocklists and a visible capture indicator. The design lesson for Infliction is that awareness needs explicit controls and visible state, not silent capture.
+
+### Mana
+
+- **Layout:** The repository carries a large transition from a Windows-native launcher toward Tauri/React and a local Node service. The v2 architecture splits desktop UI, backend API, model providers and plugins. The repo also retains older WinForms material, so a path in the tree is not proof it is part of the current shipped runtime.
+- **Avatar and media:** Live2D and VRM are supported as presentation options; local Whisper transcription, local model serving, TTS, interruption/barge-in and image-aware chats are adapter-shaped. Screen vision uses a captured image and feeds the regular model/session route.
+- **Integration lesson:** Keep providers behind adapters and define which local service owns model sessions. Do not start a second local model server just because an avatar runtime has its own one.
+
+### CapriCore
+
+- **Layout:** Electron's renderer is sandboxed and invokes narrow IPC; controllers own stateful tasks, worker processes own selected media/automation work, and local stores own memory/knowledge. The repo is large and actively changing, so its architecture documents are essential to understand ownership boundaries.
+- **Avatar:** A layered sprite/avatar system supports reactions, roaming, teleports, petting and voice/music responses. Avatar commands are separated into catalog, motion protocol, composer and desktop command modules.
+- **Assistant:** It combines local models, optional cloud providers, persistent memory, reminders, workflow recording and computer actions. Screen capture and higher-impact actions use leases/capabilities, visible indicators, explicit grants/approval, Escape cancellation and action journaling. This supports adopting a narrow privilege model in Infliction rather than placing raw desktop access in the renderer.
+
+### OpenMimicry
+
+- **Layout:** Core contracts/adapters separate LLM, memory, tasks, vision, avatar and voice services. Python owns core runtime components; Tauri/React provides the packaged desktop client. The design emphasizes interchangeable engines and explicit contracts.
+- **Avatar and maturity:** Sprite2D with the validated Ollama/OpenRouter routes is the stable path in the checked-out release. Three.js/VRM, Unity and other adapters exist, but repository documentation marks some of these as not yet validated end-to-end. Treat adapter presence as an extension point, not proof of complete feature parity.
+- **Integration lesson:** A shared contract can make GC the first avatar adapter while leaving a later renderer migration possible without rewriting Infliction's agent.
+
+### Infliction
+
+- **Layout:** Electron main/preload/renderer handles app lifecycle, IPC and the IDE; FastAPI is the local API; `backend/agent.py` orchestrates streamed model/tool turns; `backend/providers.py` and `ollama_client.py` route to models; `backend/tools.py` defines schemas/handlers and `tool_registry.py` validates them. `mcp_client.py` adapts external tool servers. Project memory and workspace tools remain within Infliction's current architecture.
+- **Visual system:** The current shell has a left activity rail/sidebar, central editor/workspace and right agent chat, with dark appearance presets and strong red accenting in the supplied screenshot. Companion controls now live in that same activity/panel system; the code editor layout and main visual hierarchy stay intact.
+- **Integration lesson:** Treat companion avatar actions as a domain tool with a small schema and validate on both Infliction and GC. Keep filesystem and desktop action permissions in existing Infliction policy paths.
+
+### GustavosCompanion (GC1/GC2 reference checkout)
+
+- **Layout:** `Codebereich/GustavosCompanion.App` is the .NET/WPF host and service layer; `UnityCompanion/Assets/Scripts` owns VRM/DAZ runtime commands; the WPF `Companion3D` control starts and embeds the Unity player and forwards `MainViewModel` events. `GustavosCompanion.BrainServer` provides an additional C# chat path. `UnrealCompanion` in this checkout contains DAZ source assets rather than a buildable Unreal application.
+- **Avatar:** GC already has VRM loading, DAZ loading, config/morphs/materials, outfit visibility, emotion, pose library, lighting/background and camera commands. Unity's `CompanionEntry` maps pipe messages to those features. Voice amplitude from WPF TTS can drive lip-sync.
+- **Assistant and state:** WPF services split character cards, character configuration, memory/relationship state, emotion, embeddings/RAG, STT/TTS and image generation, but `MainViewModel` is very large and contains significant orchestration. The first combined version should call into existing GC capabilities, then gradually extract stable contracts rather than duplicate GC's chat and memory loops in Infliction.
+
+## Implemented integration slice
+
+1. GC's `Companion3D` now starts a loopback-only local TCP/HTTP bridge on `127.0.0.1:8378` when the 3D surface loads. It uses TCP rather than registering a privileged HTTP.sys URL.
+2. The bridge exposes `GET /status` and `POST /command`, rejects browser-origin requests, bounds request size, and supports a narrow allowlist. Commands wait for Unity's pipe acknowledgement before returning success.
+3. `status` reports the active avatar's actual mesh blend-shape names, material categories that match its materials, outfits supported by loaded garment meshes, and VRM/DAZ bundles in companion avatar folders.
+4. `avatar.customize` validates morph names and material groups against that runtime report. Values are range-checked and the resulting changes persist through GC's existing character configuration service.
+5. `avatar.set` loads an existing `.vrm`, `.bundle`, or `.unity3d` character. GC routes VRM files to UniVRM and DAZ bundles to its existing AssetBundle loader; the newly loaded character's capabilities are reported again.
+6. Infliction has a `companion_control` agent tool and Companion sidebar panel. The panel is status/instructions only and preserves the existing IDE styling. The chat agent can issue the same commands from a user prompt or transcribed voice request.
+7. GC's Avatar Studio now takes a natural-language prompt and sends it to the existing GC chat/voice agent. The old sliders/preset grids are hidden from the active Studio flow.
+8. GC exposes `get_avatar_capabilities`, `set_material_color`, `set_avatar_model` and `learn_motion` tools. `learn_motion` converts a described movement to bounded Humanoid bone rotations, saves it through GC's pose library and Unity's learned-pose store, and plays it. Reuse it later through the existing `play_pose` tool.
+
+### Why the creator needed this change
+
+- GC had two overlapping creator implementations. The active WPF panel used hard-coded face/body sliders and hair presets, while the WebView `CharacterEditor3D` contained another editor with a placeholder viewport and incomplete host message handling.
+- The active panel sent `setMaterialColor` and `setHairStyle` commands, but Unity's `CompanionEntry` had no handlers for those commands. The Unity project also had no loaded modular `.glb` parts even though `CharacterService.ScanParts()` searched for them.
+- Morph sliders used generic keys such as `bustSize` and `bodyHeight`; `CharacterConfigApplier` silently did nothing if the loaded model did not contain a matching blend shape.
+- The runtime now reports actual blend shapes and matching materials. Agent commands are validated against that report, so they cannot claim a body change that the current model cannot perform.
+- GC already had a natural-language one-shot movement interpreter (`[MOTION:]`) and a persisted pose path (`[NEWPOSE:]`/`LearnedPoseStore`/`PoseLibraryService`). The new `learn_motion` tool unifies those ideas for tool-calling agents and returns an immediately reusable named pose.
+
+## Full combination plan
+
+### Phase 1 — shared companion control
+
+- Keep Infliction responsible for conversation, intent and workspace-aware context.
+- Keep GC responsible for the character renderer, avatar loading, expressions, pose, scene, clothing, lip sync, and current character settings.
+- Expand the versioned bridge with `avatar.list`, `avatar.get`, command acknowledgements and readiness events. Do not have Infliction manipulate Unity internals directly.
+- Add user-facing Companion panel in Infliction, with connection status, avatar picker, quick emotion/pose actions and compact chat. Reuse existing GC avatar library and profile metadata.
+
+### Phase 2 — merge the two agent brains
+
+- Introduce an `ICompanionRuntime`-style adapter contract in Infliction: status, avatar catalog, avatar command, speech, and optional memory operations.
+- Add GC as an optional local runtime adapter; retain Infliction providers and tools as the primary model routing. GC's Ollama/BrainServer remains useful as a standalone mode and fallback.
+- Consolidate duplicate memory into explicit scopes: Infliction project memory, GC user/relationship memory, and shared companion session summaries. Keep separate storage ownership and opt-in sync.
+- Route emotions/poses from Infliction's final response metadata to GC so that the avatar reacts without the model needing to hallucinate arbitrary Unity commands.
+
+### Phase 3 — voice and perception
+
+- Select one active microphone/STT/TTS pipeline at a time. Reuse GC Whisper/Piper/EdgeTTS and lip-sync events through the adapter; preserve Infliction model/provider configuration.
+- Make screen awareness opt-in, visibly indicated, scoped to approved windows, and never capture on a hidden background timer without an explicit setting.
+- Reuse Infliction's existing vision and image-capable model route for user-requested screenshots. Send only the captured image/context to the selected model.
+
+### Phase 4 — desktop companion polish
+
+- Add transparent/always-on-top desktop mode, position and scale persistence, click-through toggle, multi-monitor placement, and taskbar/tray lifecycle.
+- Add avatar packs and user-selectable renderer mode (Unity GC first; Three.js/VRM adapter later if desired).
+- Use a command catalogue with capability metadata; desktop actions stay in Infliction's existing approval and audit system.
+- Add crash recovery and clean shutdown across Electron, backend, WPF and Unity; ensure only the owner process launches/stops a runtime.
+
+## API draft
+
+Current request bodies:
+
+```json
+GET http://127.0.0.1:8378/status
+```
+
+```json
+POST http://127.0.0.1:8378/command
+{"command":"avatar.emotion","arguments":{"emotion":"happy","intensity":0.8}}
+```
+
+```json
+POST http://127.0.0.1:8378/command
+{"command":"avatar.set","arguments":{"path":"C:\\Avatars\\Mira.vrm"}}
+```
+
+The current bridge deliberately has no browser CORS support and binds only to loopback. Infliction calls it server-to-server. A future bridge version should add a per-session secret and explicit protocol version before exposing any richer controls.
+
+## Known gaps in this first slice
+
+- The bridge is hosted by the GC 3D control, so it only exists after GC's main window has loaded the 3D surface.
+- The avatar catalog currently scans dedicated GC `Avatars` folders and returns names/paths; it does not yet generate preview thumbnails or import a file from an arbitrary folder into that catalog.
+- Prompt changes can manipulate every blend shape and material category exposed by the active VRM/DAZ model. A prompt cannot invent new mesh topology or morph targets absent from that model. Truly arbitrary generated anatomy/clothing still needs a procedural/generative 3D authoring pipeline and compatible rigging.
+- Clothing changes are effective when the loaded model has separately named garment meshes recognized by GC's `OutfitController`. A single combined VRM mesh with no clothing variants cannot switch garments by itself.
+- Prompt-driven movements are saved as named Humanoid bone poses, not full motion-capture clips. Root motion, foot locking, physics contacts, and continuous timed animation sequences remain future work.
+- The Astra-like floating/always-on-top desktop avatar shell and a rendered 3D viewport embedded inside Infliction are still future work. The current Infliction panel controls GC's existing Unity view.
+- The Unreal directory in the checked-out GC repository contains source assets but no Unreal project code; the current usable runtime is WPF + Unity.
+- This code has not been built or run in this turn.

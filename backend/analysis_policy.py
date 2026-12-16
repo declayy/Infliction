@@ -27,13 +27,14 @@ MUTATING_TOOLS = frozenset({
     "sandbox_tool", "database_tool", "e2e_tool", "cicd_tool", "ide_tool",
     "watch_tool", "lab_control", "project_control", "plan_tool",
     "checkpoint_tool", "memory_tool", "decision_record_tool", "delegate_task", "browser_control",
-    "knowledge_graph_tool",
+    "knowledge_graph_tool", "companion_control",
     "error_history_tool",
     "solution_history_tool",
     "dependency_installation",
 })
 
 _ACTION_READ_ONLY = {
+    "companion_control": {"status"},
     "project_control": {"list", "knowledge_search", "knowledge_find", "recall",
                         "knowledge_list", "list_knowledge"},
     "plan_tool": {"status", "get"},

@@ -476,6 +476,23 @@ body:not(.art-motes) .design-motes { display: none; }
 .node:hover { background: color-mix(in srgb, var(--bone) 5%, transparent); }
 .node.selected { background: color-mix(in srgb, var(--violet) 13%, transparent); }
 
+.companion-panel { padding-bottom: 12px; overflow-y: auto; }
+.companion-card {
+  display: flex; align-items: center; gap: 11px; margin: 14px 12px 18px; padding: 12px;
+  border: 1px solid var(--ui-edge); border-radius: 9px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--violet-hot) 9%, transparent), color-mix(in srgb, var(--abyss) 55%, transparent));
+}
+.companion-mark { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--ui-edge-strong); border-radius: 9px; color: var(--violet-pale); font-size: 19px; }
+.companion-card strong { color: var(--ui-text); font-size: 11px; letter-spacing: .04em; }
+.companion-status { margin-top: 4px; color: var(--ui-muted); font-size: 10px; }
+.companion-status.online { color: #8fd6aa; }
+.companion-status.err { color: #e58b8b; }
+.companion-prompt-card { margin: 10px 12px; padding: 12px; border: 1px solid var(--ui-edge); border-radius: 8px; background: color-mix(in srgb, var(--abyss) 68%, transparent); }
+.companion-prompt-title { color: var(--ui-text); font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.companion-prompt-card p { color: var(--ui-muted); font-size: 10px; line-height: 1.6; }
+.companion-prompt-card code { color: var(--violet-pale); }
+.companion-example { margin: 10px 0; padding: 9px; border-left: 2px solid var(--violet-hot); background: color-mix(in srgb, var(--violet-hot) 6%, transparent); color: var(--ui-text); font-size: 10px; font-style: italic; line-height: 1.55; }
+
 #editorArea {
   min-width: 0;
   background: color-mix(in srgb, var(--void) var(--editor-alpha), transparent);

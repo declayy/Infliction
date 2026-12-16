@@ -17,6 +17,8 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Literal
 
@@ -629,6 +631,12 @@ class McpElicitationDecisionReq(BaseModel):
     response: dict[str, Any]
 
 
+class CompanionCommandReq(BaseModel):
+    model_config = {"extra": "forbid"}
+    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"]
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
 # ------------------------------------------------------------ Basic API
 @app.get("/api/health")
 async def health() -> dict:
@@ -637,6 +645,40 @@ async def health() -> dict:
         "workspace": str(ws.root),
         "model": DEFAULT_MODEL,
     }
+
+
+COMPANION_BRIDGE_URL = "http://127.0.0.1:8378"
+
+
+def _companion_request(path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(
+        COMPANION_BRIDGE_URL + path, data=body,
+        headers={"Content-Type": "application/json"} if body is not None else {},
+        method="POST" if body is not None else "GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8.0 if body is not None else 2.5) as response:
+            return json.loads(response.read(16_384).decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try: detail = json.loads(exc.read(2_000).decode("utf-8"))
+        except Exception: detail = {"error": "bridge_error"}
+        raise HTTPException(exc.code, detail) from exc
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(503, "GustavosCompanion ist nicht erreichbar. Starte GC und öffne die 3D-Ansicht.") from exc
+
+
+@app.get("/api/companion/status")
+async def companion_status() -> dict[str, Any]:
+    return await asyncio.to_thread(_companion_request, "/status")
+
+
+@app.post("/api/companion/command")
+async def companion_command(request: CompanionCommandReq) -> dict[str, Any]:
+    return await asyncio.to_thread(
+        _companion_request, "/command",
+        {"command": request.command, "arguments": request.arguments},
+    )
 
 
 @app.get("/api/tree")

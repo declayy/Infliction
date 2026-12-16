@@ -28,6 +28,8 @@ import tempfile
 import threading
 import time
 import warnings
+import urllib.error
+import urllib.request
 from html.parser import HTMLParser
 from urllib.parse import urldefrag, urljoin, urlparse
 from pathlib import Path
@@ -7290,7 +7292,47 @@ def command_tool(
 
 
 # ======================================================== TOOL DEFINITIONS
+def companion_control_tool(*, action: str = "status", command: str = "", arguments: dict[str, Any] | None = None) -> str:
+    """Query GC companion state or issue one of its bounded presentation commands."""
+    base = "http://127.0.0.1:8378"
+    if action == "status":
+        url = base + "/status"
+        payload = None
+    elif action == "command":
+        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"}:
+            return "Unbekannter Companion-Befehl."
+        url = base + "/command"
+        payload = json.dumps({"command": command, "arguments": arguments or {}}).encode("utf-8")
+    else:
+        return "action muss status oder command sein."
+    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"} if payload else {}, method="POST" if payload else "GET")
+    try:
+        with urllib.request.urlopen(request, timeout=8.0 if payload is not None else 2.5) as response:
+            return response.read(16_384).decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(2_000).decode("utf-8", errors="replace")
+        return f"Companion API HTTP {exc.code}: {detail}"
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return f"GC Companion nicht erreichbar unter {base}. Starte GustavosCompanion und öffne dort den 3D-Avatar. ({type(exc).__name__})"
+
+
 TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "companion_control",
+            "description": "Steuert den laufenden GustavosCompanion-Avatar aus Prompt oder Stimme: zuerst status abrufen. Bei avatar.customize ausschließlich supportedMorphs/supportedMaterials verwenden; bei avatar.outfit nur supportedOutfits. Bei avatar.learn_motion eine beschriebene Bewegung in plausible lokale Humanoid-Bone-Rotationen übersetzen und dauerhaft speichern. Funktioniert nur, wenn GustavosCompanion mit geöffneter 3D-Ansicht läuft. Bei technisch nicht unterstützten Wünschen erklären statt Erfolg vortäuschen.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["status", "command"]},
+                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"]},
+                    "arguments": {"type": "object", "description": "avatar.set: path eines vorhandenen .vrm-, .bundle- oder .unity3d-Modells (bevorzugt aus availableAvatars). avatar.customize: morphs = exakte supportedMorphs-Namen → Zahlen -1..1; materials = exakte supportedMaterials-Namen → #RRGGBB. avatar.learn_motion: name, description, hold (Sekunden) und bones als Array von {bone,x,y,z,blend}; nur gültige Humanoid-Bones, Winkel -180..180. emotion: emotion + optional intensity; pose: name; outfit: outfit aus supportedOutfits; scene: scene."}
+                },
+                "required": ["action"]
+            }
+        }
+    },
     {
         "type": "function",
         "function": {
@@ -8515,6 +8557,7 @@ def _version_compatibility_tool(ws: Workspace) -> str:
 
 
 TOOL_FUNCS = {
+    "companion_control": lambda ws, **k: companion_control_tool(**k),
     "version_compatibility": lambda ws, **k: _version_compatibility_tool(ws),
     "run_project_check": lambda ws, context=None, **k: run_project_check(ws, context=context, **k),
     "build_exe": lambda ws, context=None, **k: build_exe(ws, context=context, **k),
