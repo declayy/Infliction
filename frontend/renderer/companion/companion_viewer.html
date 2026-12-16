@@ -228,7 +228,7 @@ const OUTFIT_MARKERS = {
 };
 let supportedOutfits = [];
 let selectedOutfit = localStorage.getItem('inflictionCompanionOutfit') || '';
-let garmentVisibility = readStoredJson('inflictionCompanionGarmentVisibility', {});
+let garmentVisibility = Object.assign(Object.create(null), readStoredJson('inflictionCompanionGarmentVisibility', {}));
 
 function setGarmentVisibility(targets, visible) {
   if (!vrm || !Array.isArray(targets) || typeof visible !== 'boolean') return false;
