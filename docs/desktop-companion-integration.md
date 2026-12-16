@@ -473,3 +473,12 @@ Expressions are released when playback ends. Faces must be visible and
 associated with the tracked body's nose. Run `npm run test:expressions`
 from `frontend` to check playback and reset. Set
 `INFLICTION_FACE_TEST_IMAGE` to a local portrait to include face detection.
+### Authored motion sequences
+
+Use `avatar.learn_motion` to save a described gesture as 2–60 keyframes.
+Each frame has a duration in seconds and may include local bone angles,
+finger curls and facial expressions. Omitted values hold their previous
+values, starting at neutral. Set `repeat` to 1–8 to repeat the sequence
+within a 60-second total. Optional root offsets are cumulative in avatar
+height units and accumulate across repetitions. Use `avatar.play_motion`
+with the saved name to play it. Facial results depend on the avatar rig.

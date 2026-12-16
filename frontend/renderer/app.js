@@ -6444,31 +6444,12 @@ const COMPANION_BONES = new Set(["Hips","Spine","Chest","UpperChest","Neck","Hea
 for (const side of ["Left","Right"]) for (const finger of ["Thumb","Index","Middle","Ring","Little"])
   for (const joint of finger === "Thumb" ? ["Metacarpal","Proximal","Distal"] : ["Proximal","Intermediate","Distal"])
     COMPANION_BONES.add(side+finger+joint);
-function validateCompanionMotion(args) {
-  if (!companionCapabilities.loaded || !/^[A-Za-z0-9_-]{1,64}$/.test(String(args.name || ""))) return null;
-  if (!String(args.description || "").trim() || String(args.description).length > 400 || !Array.isArray(args.frames) || args.frames.length < 2 || args.frames.length > 10) return null;
-  let total = 0;
-  const frames = [];
-  for (const frame of args.frames) {
-    const duration = Number(frame?.duration);
-    if (!Number.isFinite(duration) || duration < 0.1 || duration > 10 || !Array.isArray(frame.bones) || frame.bones.length < 1 || frame.bones.length > 64) return null;
-    total += duration;
-    const bones = [];
-    for (const bone of frame.bones) {
-      const name = String(bone?.bone || "");
-      const x = Number(bone?.x), y = Number(bone?.y), z = Number(bone?.z);
-      if (!COMPANION_BONES.has(name) || ![x,y,z].every(Number.isFinite) || [x,y,z].some((value) => value < -180 || value > 180)) return null;
-      bones.push({ bone: name, x, y, z, blend: Math.max(0.05, Math.min(1.5, Number.isFinite(Number(bone.blend)) ? Number(bone.blend) : 0.5)) });
-    }
-    let root;
-    if (frame.root !== undefined) {
-      const x = Number(frame.root?.x), y = Number(frame.root?.y), z = Number(frame.root?.z);
-      if (![x, y, z].every(Number.isFinite) || [x, y, z].some(value => Math.abs(value) > 1)) return null;
-      root = { x, y, z };
-    }
-    frames.push({ duration, bones, ...(root ? { root } : {}) });
-  }
-  return total <= 60 ? { name: String(args.name), description: String(args.description).trim(), sourceHeight:1, frames } : null;
+async function validateCompanionMotion(args) {
+  if (!companionCapabilities.loaded) return null;
+  try {
+    const { compileMotionKeyframes } = await import("./companion/motion_keyframes.js");
+    return compileMotionKeyframes(args);
+  } catch { return null; }
 }
 
 let companionVoiceRecognition = null;
@@ -6838,7 +6819,7 @@ async function pollCompanionCommands() {
         try {
           motion = task.command === "avatar.create_motion"
             ? (await import("./companion/procedural_motion.js")).createProceduralMotion(args)
-            : validateCompanionMotion(args);
+            : await validateCompanionMotion(args);
         } catch (error) {
           failureReason = String(error.message || error);
         }

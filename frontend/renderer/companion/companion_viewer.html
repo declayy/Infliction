@@ -1502,7 +1502,15 @@ function handleHostCommand(msg) {
     case 'learnMotion': {
       const name = String(msg.name || '').trim().slice(0, 80);
       const frames = Array.isArray(msg.frames) ? msg.frames : [];
-      if (!name || frames.length < 2 || frames.length > 10) break;
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || ['__proto__','constructor','prototype'].includes(name) ||
+          frames.length < 2 || frames.length > 600 || !frames.every(f =>
+            Number.isFinite(f.duration) && f.duration >= .1 && f.duration <= 10 &&
+            Array.isArray(f.bones) && f.bones.length <= 64 &&
+            f.bones.every(b => POSE_BONES.has(b.bone) && ['x','y','z'].every(a => Number.isFinite(b[a]) && Math.abs(b[a]) <= 180)) &&
+            (!f.root || ['x','y','z'].every(a => Number.isFinite(f.root[a]) && Math.abs(f.root[a]) <= 1)) &&
+            (!f.expressions || Object.entries(f.expressions).every(([k,v]) => EXPRESSION_KEYS.includes(k) && Number.isFinite(v) && v >= 0 && v <= 1)))) {
+        postToHost({event:'motionSaveError',requestId:msg.requestId,message:'Ungültige Bewegungsfolge.'}); break;
+      }
       learnedMotions[name] = { description: String(msg.description || '').slice(0, 500), sourceHeight:Math.max(0.01, Number(msg.sourceHeight) || 1), frames };
       void persistMotionLibrary(learnedMotions)
         .then(() => postToHost({ event: 'motionLearned', name, requestId:msg.requestId }))

@@ -29,7 +29,7 @@ http.createServer((req,res)=>{
      if(m.event==='ready')send({cmd:'loadVrm',url:'/companion/models/yuki.vrm',modelId:'expression-test'});
      if(m.event==='vrmLoaded'){
       const f={duration:1.5,root:{x:0,y:0,z:0},bones:[{bone:'Head',x:0,y:0,z:0}],expressions:{happy:.9,blinkLeft:.7}};
-      send({cmd:'learnPoseMotion',name:'expression_test',frames:[f,f],requestId:'save'});
+      send({cmd:'learnMotion',name:'expression_test',frames:[f,f],requestId:'save'});
      }
      if(m.event==='motionLearned'&&m.requestId==='save'){
       send({cmd:'playMotion',name:'expression_test'});
