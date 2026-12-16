@@ -734,14 +734,22 @@ function getCapabilities() {
   if (!vrm) return { loaded: false, morphs: [], expressions: [], materials: [], generator: { available: true, currentCharacter: currentAvatarInput } };
   const morphs = new Set();
   const materials = new Set();
+  const garmentMeshes = new Set();
   vrm.scene.traverse(obj => {
     for (const name of Object.keys(obj.morphTargetDictionary || {})) morphs.add(name);
-    if (obj.isMesh) for (const material of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
-      if (material?.name) materials.add(material.name);
+    if (obj.isMesh) {
+      const meshName = String(obj.name || '').trim();
+      if (meshName && GARMENT_KEYWORDS.some(keyword => meshName.toLowerCase().includes(keyword))) garmentMeshes.add(meshName);
+      for (const material of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
+        if (material?.name) {
+          materials.add(material.name);
+          if (GARMENT_KEYWORDS.some(keyword => material.name.toLowerCase().includes(keyword))) garmentMeshes.add(material.name);
+        }
+      }
     }
   });
   const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
-  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, generator: { available: true, currentCharacter: currentAvatarInput } };
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort(), garmentMeshes: [...garmentMeshes].sort(), outfits: [...supportedOutfits], motions: Object.keys(learnedMotions).sort(), genericAvatar, generator: { available: true, currentCharacter: currentAvatarInput } };
 }
 
 // Signal ready
