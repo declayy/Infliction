@@ -574,7 +574,10 @@ function applyMotion(now) {
   if (elapsed >= total) {
     for (const [name, pose] of activeMotion.basePose) {
       const node = motionBoneNode(name);
-      if (node) node.rotation.copy(pose.rotation);
+      if (node) {
+        node.rotation.copy(pose.rotation);
+        node.position.copy(pose.position);
+      }
     }
     activeMotion = null;
     return;
@@ -585,6 +588,14 @@ function applyMotion(now) {
   const t = Math.max(0, Math.min(1, (elapsed - times[index]) / Math.max(0.01, times[index + 1] - times[index])));
   const bonesA = new Map((a.bones || []).map((bone) => [bone.bone, bone]));
   const bonesB = new Map((b.bones || []).map((bone) => [bone.bone, bone]));
+  if (a.root && b.root && activeMotion.rootNode && activeMotion.rootBase && activeMotion.rootScale > 0) {
+    const rootDelta = new THREE.Vector3(
+      a.root.x + (b.root.x - a.root.x) * t,
+      a.root.y + (b.root.y - a.root.y) * t,
+      a.root.z + (b.root.z - a.root.z) * t,
+    ).multiplyScalar(activeMotion.rootScale);
+    activeMotion.rootNode.position.copy(activeMotion.rootBase).add(rootDelta);
+  }
   for (const name of new Set([...bonesA.keys(), ...bonesB.keys()])) {
     const bone = bonesB.get(name) || bonesA.get(name);
     const node = motionBoneNode(bone.bone);
@@ -742,24 +753,36 @@ function handleHostCommand(msg) {
         const parsed = new BVHLoader().parse(text);
         const clip = parsed.clip;
         if (!clip?.tracks?.length || !(clip.duration > 0)) throw new Error('Die BVH-Datei enthält keine abspielbare Bewegung.');
+        const sourceRoot = parsed.skeleton.bones.find(bone => !bone.parent?.isBone) || parsed.skeleton.bones[0];
+        sourceRoot?.updateMatrixWorld(true);
+        const sourceY = parsed.skeleton.bones.map(bone => new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld).y).filter(Number.isFinite);
+        const measuredSourceHeight = sourceY.length > 1 ? Math.max(...sourceY) - Math.min(...sourceY) : 0;
+        const sourceHeight = measuredSourceHeight > 0.1 ? measuredSourceHeight : 1;
         const aliases = { hips:['hips','hip','pelvis'], spine:['spine'], chest:['spine1','chest'], upperchest:['spine2','upperchest'], neck:['neck'], head:['head'], leftshoulder:['leftshoulder','leftcollar'], rightshoulder:['rightshoulder','rightcollar'], leftupperarm:['leftarm','leftupperarm'], rightupperarm:['rightarm','rightupperarm'], leftlowerarm:['leftforearm','leftlowerarm'], rightlowerarm:['rightforearm','rightlowerarm'], lefthand:['lefthand'], righthand:['righthand'], leftupperleg:['leftupleg','leftthigh','leftupperleg'], rightupperleg:['rightupleg','rightthigh','rightupperleg'], leftlowerleg:['leftleg','leftcalf','leftlowerleg'], rightlowerleg:['rightleg','rightcalf','rightlowerleg'], leftfoot:['leftfoot'], rightfoot:['rightfoot'], lefttoes:['lefttoebase','lefttoes'], righttoes:['righttoebase','righttoes'] };
         const canonical = new Map(Object.entries(aliases).flatMap(([bone, names]) => names.map(alias => [alias, bone[0].toUpperCase() + bone.slice(1)])));
         const tracks = clip.tracks.filter(track => track.name.endsWith('.quaternion')).map(track => ({ track, bone: canonical.get(track.name.slice(0, -11).replace(/[^a-z0-9]/gi, '').toLowerCase()) })).filter(item => item.bone);
+        const rootTrack = clip.tracks.find(track => track.name === `${sourceRoot?.name}.position`);
         const boneNames = [...new Set(tracks.map(item => item.bone))];
         if (!boneNames.length) throw new Error('Keine unterstützten Humanoid-Bones in der BVH-Datei gefunden.');
         const frameCount = Math.min(10, Math.max(2, Math.ceil(clip.duration * 4)));
         const frames = [];
+        const rootStart = rootTrack ? Array.from(rootTrack.createInterpolant().evaluate(0)) : null;
         for (let frameIndex = 0; frameIndex < frameCount; frameIndex += 1) {
           const time = clip.duration * frameIndex / (frameCount - 1);
           const bones = [];
+          let root = null;
+          if (rootTrack && rootStart) {
+            const values = rootTrack.createInterpolant().evaluate(time);
+            root = { x:values[0] - rootStart[0], y:values[1] - rootStart[1], z:values[2] - rootStart[2] };
+          }
           for (const { track, bone } of tracks) {
             const values = track.createInterpolant().evaluate(time);
             const quaternion = new THREE.Quaternion(values[0], values[1], values[2], values[3]).normalize();
             bones.push({ bone, qx:quaternion.x, qy:quaternion.y, qz:quaternion.z, qw:quaternion.w, blend:0.72 });
           }
-          frames.push({ duration: Math.max(0.1, clip.duration / (frameCount - 1)), bones });
+          frames.push({ duration: Math.max(0.1, clip.duration / (frameCount - 1)), bones, ...(root ? { root } : {}) });
         }
-        learnedMotions[name] = { description: `Aus BVH importiert (${boneNames.length} Humanoid-Bones, ${clip.duration.toFixed(2)} s)`, frames };
+        learnedMotions[name] = { description: `Aus BVH importiert (${boneNames.length} Humanoid-Bones, ${clip.duration.toFixed(2)} s)`, sourceHeight, frames };
         localStorage.setItem('inflictionCompanionMotions', JSON.stringify(learnedMotions));
         postToHost({ event:'motionLearned', name, source:'bvh', frames:frameCount, bones:boneNames.length, duration:clip.duration });
       } catch (error) {
@@ -773,9 +796,18 @@ function handleHostCommand(msg) {
         const basePose = new Map();
         for (const bone of motion.frames.flatMap(frame => frame.bones || [])) {
           const node = motionBoneNode(bone.bone);
-          if (node && !basePose.has(bone.bone)) basePose.set(bone.bone, { rotation:node.rotation.clone(), quaternion:node.quaternion.clone() });
+          if (node && !basePose.has(bone.bone)) basePose.set(bone.bone, { rotation:node.rotation.clone(), quaternion:node.quaternion.clone(), position:node.position.clone() });
         }
-        activeMotion = { frames: motion.frames, started: performance.now(), basePose };
+        const rootNode = motion.frames.some(frame => frame.root) ? motionBoneNode('Hips') : null;
+        if (rootNode && !basePose.has('Hips')) basePose.set('Hips', { rotation:rootNode.rotation.clone(), quaternion:rootNode.quaternion.clone(), position:rootNode.position.clone() });
+        const bounds = new THREE.Box3().setFromObject(vrm.scene);
+        const avatarHeight = Math.max(0.01, bounds.max.y - bounds.min.y);
+        const sourceHeight = Math.max(0.01, Number(motion.sourceHeight) || 1);
+        activeMotion = {
+          frames: motion.frames, started: performance.now(), basePose, rootNode,
+          rootBase:rootNode?.position.clone() || null,
+          rootScale:rootNode ? avatarHeight / sourceHeight : 0,
+        };
       }
       break;
     }
