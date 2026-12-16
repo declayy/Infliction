@@ -2912,7 +2912,8 @@ async function sendMessage(options = {}) {
     if (text) {
       speechFinished = import("./companion/speech_output.js").then(({ speakCompanion }) =>
         speakCompanion(text, (navigator.language || "").startsWith("en") ? "en" : "de",
-          level => sendCompanionCommand({ cmd:"setSpeechLevel", level }))
+          level => sendCompanionCommand({ cmd:"setSpeechLevel", level }),
+          visemes => sendCompanionCommand({ cmd:"setSpeechVisemes", visemes }))
       ).catch(error => setStatus("Sprachausgabe fehlgeschlagen: " + error.message));
     }
   }

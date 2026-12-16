@@ -639,6 +639,7 @@ let blinkT      = 0;
 // Talking
 let isTalking   = false;
 let externalSpeechLevel = null;
+let externalSpeechVisemes = null;
 let talkPhase   = 0;
 let activeMotion = null;
 const learnedMotions = Object.assign(Object.create(null), readStoredJson('inflictionCompanionMotions', {}));
@@ -1120,15 +1121,30 @@ function lerpEmotions(dt) {
   }
 
   // Talking mouth morph (aa / ih lipflap)
-  if (isTalking || externalSpeechLevel !== null) {
+  if (externalSpeechVisemes) {
+    if (vrm.expressionManager) {
+      for (const key of ['aa','ih','ou','ee','oh']) vrm.expressionManager.setValue(key, externalSpeechVisemes[key] || 0);
+    } else {
+      setGenericMorph('jawOpen', Math.min(1, externalSpeechVisemes.aa + externalSpeechVisemes.oh * .6 + externalSpeechVisemes.ih * .25));
+      setGenericMorph('mouthPucker', externalSpeechVisemes.ou + externalSpeechVisemes.oh * .5);
+      setGenericMorph('mouthFunnel', externalSpeechVisemes.oh * .5 + externalSpeechVisemes.ou * .25);
+      setGenericMorph('mouthStretchLeft', externalSpeechVisemes.ee * .6);
+      setGenericMorph('mouthStretchRight', externalSpeechVisemes.ee * .6);
+    }
+  } else if (isTalking || externalSpeechLevel !== null) {
     talkPhase = (talkPhase || 0);   // already advanced in animateIdle
     const aa = externalSpeechLevel === null ? Math.max(0, Math.sin(talkPhase)) * 0.55 : externalSpeechLevel * 0.85;
     const ih = externalSpeechLevel === null ? Math.max(0, Math.sin(talkPhase + 1.2)) * 0.2 : externalSpeechLevel * 0.15;
-    if (vrm.expressionManager) { vrm.expressionManager.setValue('aa', aa); vrm.expressionManager.setValue('ih', ih); }
+    if (vrm.expressionManager) {
+      vrm.expressionManager.setValue('aa', aa); vrm.expressionManager.setValue('ih', ih);
+      for (const key of ['ou','ee','oh']) vrm.expressionManager.setValue(key, 0);
+    }
     else { setGenericMorph('jawOpen', aa); setGenericMorph('mouthPucker', ih); }
   } else {
-    if (vrm.expressionManager) { vrm.expressionManager.setValue('aa', 0); vrm.expressionManager.setValue('ih', 0); }
-    else { setGenericMorph('jawOpen', 0); setGenericMorph('mouthPucker', 0); }
+    if (vrm.expressionManager) { for (const key of ['aa','ih','ou','ee','oh']) vrm.expressionManager.setValue(key, 0); }
+    else {
+      for (const key of ['jawOpen','mouthPucker','mouthFunnel','mouthStretchLeft','mouthStretchRight']) setGenericMorph(key, 0);
+    }
   }
 }
 
@@ -1232,6 +1248,12 @@ function handleHostCommand(msg) {
     }
     case 'setSpeechLevel':
       externalSpeechLevel = msg.level === null ? null : Math.max(0, Math.min(1, Number(msg.level) || 0));
+      if (msg.level === null) externalSpeechVisemes = null;
+      break;
+    case 'setSpeechVisemes':
+      externalSpeechVisemes = msg.visemes && typeof msg.visemes === 'object'
+        ? Object.fromEntries(['aa','ih','ou','ee','oh'].map(key => [key, Math.max(0, Math.min(1, Number(msg.visemes[key]) || 0))]))
+        : null;
       break;
     case 'setDesktopLayout': {
       if (typeof msg.enabled === 'boolean') {

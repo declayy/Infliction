@@ -1,7 +1,10 @@
 import io
+import base64
+import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +22,23 @@ def wav_bytes(rate=16000, channels=1, frames=1600):
 
 
 class CompanionSpeechTests(unittest.TestCase):
+    def test_timed_speech_validates_and_sorts_visemes(self):
+        audio = base64.b64encode(b"RIFFtest").decode()
+        data = {"audio": audio, "visemes": [
+            {"id": 7, "start": .2, "duration": .1},
+            {"id": 2, "start": 0, "duration": .2},
+            {"id": 99, "start": 0, "duration": .1},
+        ]}
+        with patch.object(companion_speech, "synthesize", return_value=json.dumps(data).encode()):
+            result = companion_speech.synthesize_timed("Hallo")
+        self.assertEqual(result["audio"], audio)
+        self.assertEqual([v["id"] for v in result["visemes"]], [2, 7])
+
+    def test_timed_speech_rejects_invalid_audio(self):
+        with patch.object(companion_speech, "synthesize", return_value=b'{"audio":"AAAA","visemes":[]}'):
+            with self.assertRaises(RuntimeError):
+                companion_speech.synthesize_timed("Hallo")
+
     def test_valid_pcm(self):
         companion_speech.validate_wav(wav_bytes())
 

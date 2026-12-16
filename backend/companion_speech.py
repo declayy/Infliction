@@ -73,7 +73,7 @@ def transcribe(data: bytes, language: str = "auto") -> str:
         _BUSY.release()
 
 
-def synthesize(text: str, language: str = "de") -> bytes:
+def synthesize(text: str, language: str = "de", *, timed: bool = False) -> bytes:
     """Render plain text using the installed Windows speech synthesizer."""
     if sys.platform != "win32":
         raise FileNotFoundError("Windows-Sprachausgabe ist nicht verfügbar.")
@@ -82,7 +82,12 @@ def synthesize(text: str, language: str = "de") -> bytes:
         raise ValueError("Die Sprachausgabe benötigt 1 bis 1600 Zeichen.")
     script = Path(__file__).with_name("companion_tts.ps1").read_text(encoding="utf-8-sig")
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
-    payload = json.dumps({"text": text, "language": language}, ensure_ascii=False).encode("utf-8")
+    request = {"text": text, "language": language}
+    if timed:
+        request.update(includeVisemes=True, visemeSource=Path(__file__).with_name(
+            "companion_visemes.cs"
+        ).read_text(encoding="utf-8-sig"))
+    payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
     if not _SPEAK_BUSY.acquire(blocking=False):
         raise RuntimeError("Die Sprachausgabe ist beschäftigt.")
     try:
@@ -91,8 +96,27 @@ def synthesize(text: str, language: str = "de") -> bytes:
             input=payload, capture_output=True, timeout=90, check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        if result.returncode or not result.stdout.startswith(b"RIFF"):
+        if result.returncode or (not timed and not result.stdout.startswith(b"RIFF")):
             raise RuntimeError("Windows konnte die Sprachausgabe nicht erzeugen.")
         return result.stdout
     finally:
         _SPEAK_BUSY.release()
+
+
+def synthesize_timed(text: str, language: str = "de") -> dict:
+    """Return WAV audio and the synthesizer's audio-relative viseme timestamps."""
+    try:
+        result = json.loads(synthesize(text, language, timed=True).decode("utf-8-sig"))
+        audio = base64.b64decode(result["audio"], validate=True)
+        if not audio.startswith(b"RIFF") or not isinstance(result["visemes"], list):
+            raise ValueError("Invalid speech data")
+        visemes = [
+            {"id": item["id"], "start": item["start"], "duration": item["duration"]}
+            for item in result["visemes"]
+            if isinstance(item, dict) and type(item.get("id")) is int and 0 <= item["id"] <= 21
+            and all(type(item.get(k)) in (int, float) and 0 <= item[k] < 3600
+                    for k in ("start", "duration"))
+        ]
+        return {"audio": result["audio"], "visemes": sorted(visemes, key=lambda v: v["start"])}
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("Windows lieferte ungültige Sprachzeitmarken.") from exc

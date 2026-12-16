@@ -349,3 +349,12 @@ first chat request when no llama.cpp server is running. An already running
 different model is left untouched; use the settings Start action to switch it.
 Model loading can require substantial RAM and time. The UI reports startup
 errors and keeps the unsent prompt available for retry.
+
+### Speech-driven lip sync
+
+Windows Speech supplies audio-relative viseme events alongside the WAV.
+Infliction maps these to the five VRM vowel expressions and supported ARKit
+mouth morphs on generic GLB models. Playback samples the timeline against
+the audio context clock. If timed synthesis fails, the existing WAV and
+amplitude-based lip sync remain available. Viseme mapping is approximate and
+depends on the avatar's expression rig.
