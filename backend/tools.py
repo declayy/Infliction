@@ -7293,13 +7293,21 @@ def command_tool(
 
 # ======================================================== TOOL DEFINITIONS
 def companion_control_tool(*, action: str = "status", command: str = "", arguments: dict[str, Any] | None = None) -> str:
-    """Query Infliction's embedded avatar viewer or send it a prompt-driven command."""
+    """Query the active GC/Infliction avatar runtime or send it a prompt-driven command."""
     from companion_bridge import bridge
     if action == "status":
-        return json.dumps({"connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities}, ensure_ascii=False)
+        from gc_companion_adapter import status as gc_status
+        active = gc_status()
+        if active and active.get("connected"):
+            return json.dumps(active, ensure_ascii=False)
+        return json.dumps({"runtime": "infliction-vrm", "connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities}, ensure_ascii=False)
     elif action == "command":
-        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"}:
+        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"}:
             return "Unbekannter Companion-Befehl."
+        from gc_companion_adapter import command as gc_command
+        forwarded = gc_command(command, arguments or {})
+        if forwarded is not None:
+            return json.dumps(forwarded, ensure_ascii=False)
         return json.dumps(bridge.submit(command, arguments or {}, 20.0), ensure_ascii=False)
     else:
         return "action muss status oder command sein."
@@ -7310,13 +7318,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "companion_control",
-            "description": "Steuert den in Infliction eingebetteten VRM-Avatar per Prompt: zuerst status abrufen und nur gemeldete capabilities verwenden. avatar.set lädt einen lokalen .vrm-Pfad. avatar.customize verwendet exakte capabilities.morphs-Namen mit Werten -1..1 und capabilities.materials-Namen mit #RRGGBB. avatar.outfit darf nur einen tatsächlich gemeldeten capabilities.outfits-Eintrag verwenden; Outfitwechsel funktionieren nur mit erkannten separaten Kleidungsmeshes oder entsprechend benannten Materialgruppen. avatar.learn_motion speichert eine beschriebene oder aus geordneten Referenzbildern abgeleitete Bewegung als 2–10 zeitliche Humanoid-Keyframes; avatar.play_motion spielt sie ab. avatar.emotion setzt einen unterstützten Gesichtsausdruck. avatar.desktop_mode true zeigt das transparente Avatarfenster mit Prompt-/Spracheingabe, false kehrt zur IDE zurück.",
+            "description": "Steuert den aktiven Companion: GustavosCompanion Unity, wenn verbunden, sonst den eingebetteten Infliction VRM-Viewer. Zuerst status abrufen und nur gemeldete capabilities verwenden. avatar.set lädt ein lokales VRM/GC-Modell. avatar.customize verwendet exakte gemeldete Morph-Namen (-1..1) und Materialien (#RRGGBB); avatar.outfit nutzt gemeldete Outfitgruppen. avatar.learn_motion speichert eine beschriebene oder aus geordneten Referenzbildern abgeleitete zeitliche Humanoid-Keyframebewegung; avatar.play_motion spielt sie ab. avatar.pose spielt eine GC-Pose ab, avatar.scene wechselt GC-Szenen, avatar.emotion setzt den Ausdruck. avatar.desktop_mode schaltet den Companion-Desktopmodus.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["status", "command"]},
-                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"]},
-                    "arguments": {"type": "object", "description": "avatar.set: lokaler Pfad zu .vrm. avatar.customize: morphs = exakte capabilities.morphs-Namen → Werte -1..1; materials = exakte capabilities.materials-Namen → #RRGGBB. avatar.outfit: exakter gemeldeter capabilities.outfits-Name. avatar.learn_motion: name, description und frames als zeitlich geordnetes Array (2–10 Einträge mit duration und bones[{bone,x,y,z,blend}]); Winkel -180..180. avatar.play_motion: gespeicherter Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: unterstützter Gesichtsausdruck."}
+                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]},
+                    "arguments": {"type": "object", "description": "avatar.set: lokaler Pfad zu VRM/GC-Modell. avatar.customize: exakte capabilities.morphs-Namen → Werte -1..1; capabilities.materials → #RRGGBB. avatar.outfit: exakter gemeldeter Outfitname. avatar.learn_motion: name, description und 2–10 zeitliche Frames mit Humanoid bones. avatar.play_motion: gespeicherter Bewegungsname. avatar.pose: GC-Posenname; avatar.scene: GC-Szenenname. avatar.desktop_mode: enabled true/false. avatar.emotion: unterstützter Gesichtsausdruck."}
                 },
                 "required": ["action"]
             }

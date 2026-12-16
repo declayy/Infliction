@@ -37,6 +37,8 @@ Infliction is the desktop work surface and orchestration layer; GustavosCompanio
 
 ### Current Infliction-first integration status
 
+- Infliction probes GC's loopback bridge at `127.0.0.1:8378`. When GustavosCompanion is running and Unity is ready, status and avatar commands route to GC; otherwise the embedded Infliction VRM viewer remains available. GC morph/material/outfit/avatar capabilities are normalized for Infliction's agent and UI. `INFLICTION_GC_BRIDGE_URL` can select another loopback port.
+- The shared command surface includes GC `avatar.pose` and `avatar.scene` commands alongside model selection, customization, outfits, expressions, learned motions and desktop mode. GC retains ownership of Unity, WPF lifecycle, VRM/DAZ import, character persistence, and TTS-linked lip sync.
 - The Companion sidebar embeds GC's VRM WebGL viewer and its vendored Three.js/three-vrm modules. It no longer needs a running GC process to display a selected `.vrm`.
 - Electron opens VRM files through a filtered native picker, persists the selected path under the app's user-data folder, and reloads it when the IDE or desktop overlay opens. The file stays local.
 - Infliction includes GC's existing `yuki.vrm` as a first-run fallback model; the user's own selected VRM takes precedence. A local GLB inspection found face/body/hair meshes, 50+ facial morphs, named clothing materials, and a VRM 1.0 extension in that file. The supplied Live3D WebP remains an image reference, not a rigged model file.
@@ -127,7 +129,7 @@ These are architectural notes from the checked-out source, intended to guide the
 
 - Keep Infliction responsible for conversation, intent and workspace-aware context.
 - Keep GC responsible for the character renderer, avatar loading, expressions, pose, scene, clothing, lip sync, and current character settings.
-- Expand the versioned bridge with `avatar.list`, `avatar.get`, command acknowledgements and readiness events. Do not have Infliction manipulate Unity internals directly.
+- Expand the bridge with `avatar.list`, `avatar.get`, richer command acknowledgements and readiness events. Do not have Infliction manipulate Unity internals directly.
 - Add user-facing Companion panel in Infliction, with connection status, avatar picker, quick emotion/pose actions and compact chat. Reuse existing GC avatar library and profile metadata.
 
 ### Phase 2 — merge the two agent brains
@@ -178,5 +180,6 @@ The current bridge deliberately has no browser CORS support and binds only to lo
 - Clothing changes are effective when the loaded model has separately named garment meshes recognized by GC's `OutfitController`. A single combined VRM mesh with no clothing variants cannot switch garments by itself.
 - Prompt- and image-driven movements are saved as named, timed Humanoid keyframe sequences. Root motion, foot locking, physics contacts, and motion capture fidelity still require a dedicated animation/IK pipeline.
 - Compact always-on-top avatar mode is implemented inside GC. A transparent cutout window and a live Unity viewport rendered inside Infliction remain future work; Unity's current HwndHost renderer uses a rectangular native window.
+- GC routing requires the WPF app and Unity player to be running. Infliction probes the bridge and falls back to its embedded viewer; it does not yet package or launch GC's Unity/WPF runtime.
 - The Unreal directory in the checked-out GC repository contains source assets but no Unreal project code; the current usable runtime is WPF + Unity.
 - This code has not been built or run in this turn.

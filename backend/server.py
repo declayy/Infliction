@@ -639,7 +639,7 @@ class McpElicitationDecisionReq(BaseModel):
 
 class CompanionCommandReq(BaseModel):
     model_config = {"extra": "forbid"}
-    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit"]
+    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.outfit", "avatar.pose", "avatar.scene"]
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -660,16 +660,23 @@ async def health() -> dict:
 
 
 from companion_bridge import bridge as companion_bridge
+from gc_companion_adapter import command as gc_companion_command, status as gc_companion_status
 
 
 @app.get("/api/companion/status")
 async def companion_status() -> dict[str, Any]:
+    gc_status = await asyncio.to_thread(gc_companion_status)
+    if gc_status and gc_status.get("connected"):
+        return gc_status
     caps = companion_bridge.capabilities
-    return {"connected": bool(caps.get("viewerReady")), "loaded": bool(caps.get("loaded")), "capabilities": caps}
+    return {"runtime": "infliction-vrm", "connected": bool(caps.get("viewerReady")), "loaded": bool(caps.get("loaded")), "capabilities": caps}
 
 
 @app.post("/api/companion/command")
 async def companion_command(request: CompanionCommandReq) -> dict[str, Any]:
+    gc_result = await asyncio.to_thread(gc_companion_command, request.command, request.arguments)
+    if gc_result is not None:
+        return gc_result
     return await asyncio.to_thread(companion_bridge.submit, request.command, request.arguments, 20.0)
 
 

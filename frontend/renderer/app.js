@@ -5875,9 +5875,19 @@ function browserResultText(result) {
 async function refreshCompanionStatus() {
   const status = $("#companionStatus");
   if (!status) return;
-  const ready = !!document.querySelector("#companionViewer")?.contentWindow;
-  status.textContent = ready ? "Infliction-Viewer bereit · VRM lokal laden" : "3D-Viewer wird geladen…";
-  status.classList.toggle("online", ready);
+  const viewerReady = !!document.querySelector("#companionViewer")?.contentWindow;
+  try {
+    const active = await api("/api/companion/status", { timeoutMs: 1200, cache: "no-store" });
+    if (active?.runtime === "gustavoscompanion" && active.connected) {
+      const caps = active.capabilities || {};
+      status.textContent = `GustavosCompanion aktiv · ${caps.morphs?.length || 0} Morphs · ${caps.outfits?.length || 0} Outfits`;
+      status.classList.add("online");
+      status.classList.remove("err");
+      return;
+    }
+  } catch (_) { /* use the embedded viewer state below */ }
+  status.textContent = viewerReady ? "Infliction VRM bereit · GustavosCompanion optional" : "3D-Viewer wird geladen…";
+  status.classList.toggle("online", viewerReady);
   status.classList.remove("err");
 }
 
