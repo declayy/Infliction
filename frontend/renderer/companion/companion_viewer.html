@@ -543,10 +543,12 @@ function applyMotion(now) {
   const a = frames[index], b = frames[index + 1] || a;
   const t = Math.max(0, Math.min(1, (elapsed - times[index]) / Math.max(0.01, times[index + 1] - times[index])));
   const bonesA = new Map((a.bones || []).map((bone) => [bone.bone, bone]));
-  for (const bone of b.bones || []) {
+  const bonesB = new Map((b.bones || []).map((bone) => [bone.bone, bone]));
+  for (const name of new Set([...bonesA.keys(), ...bonesB.keys()])) {
+    const bone = bonesB.get(name) || bonesA.get(name);
     const node = motionBoneNode(bone.bone);
     if (!node) continue;
-    const from = bonesA.get(bone.bone) || bone;
+    const from = bonesA.get(name) || bone;
     const blend = Math.max(0, Math.min(1, Number(bone.blend ?? 1)));
     for (const axis of ['x', 'y', 'z']) {
       const delta = (Number(from[axis]) + (Number(bone[axis]) - Number(from[axis])) * t) * Math.PI / 180;
