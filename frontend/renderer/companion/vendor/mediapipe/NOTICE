@@ -1,0 +1,8 @@
+MediaPipe Tasks Vision 0.10.32
+https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32
+https://github.com/google-ai-edge/mediapipe
+
+Pose Landmarker full model
+https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task
+
+Distributed under the Apache License, Version 2.0. See LICENSE.

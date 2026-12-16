@@ -6053,7 +6053,7 @@ function handleCompanionViewerMessage(event) {
   }
   if (message.event === "motionImportError") {
     const status = $("#companionStatus");
-    if (status) { status.textContent = `BVH-Import fehlgeschlagen: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
+    if (status) { status.textContent = `Motion-Import fehlgeschlagen: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
   }
   if (message.event === "avatarGenerated" || message.event === "avatarGenerationError") {
     const pending = pendingAvatarGenerations.get(message.requestId);
@@ -6893,7 +6893,26 @@ function bindUI() {
       const text = await file.text();
       if (!sendCompanionCommand({ cmd: "learnBvh", name: file.name, text })) throw new Error("Avatar-Viewer ist nicht erreichbar.");
       setStatus(`BVH-Motion „${file.name}“ wird importiert …`);
-    } catch (error) { setStatus(`BVH-Import fehlgeschlagen: ${error?.message || String(error)}`); }
+    } catch (error) { setStatus(`Motion-Import fehlgeschlagen: ${error?.message || String(error)}`); }
+  });
+  $("#companionStudioPose")?.addEventListener("click", () => $("#companionStudioPoseFile")?.click());
+  $("#companionStudioPoseFile")?.addEventListener("change", async (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!files.length) return;
+    if (!companionCapabilities.loaded) { setStatus("Lade zuerst einen Avatar für Pose Motion."); return; }
+    const button = $("#companionStudioPose");
+    if (button) button.disabled = true;
+    try {
+      const { capturePoseMotion, capturePoseImages } = await import("./companion/pose_capture.js");
+      const motion = files.length === 1 && files[0].type.startsWith("video/")
+        ? await capturePoseMotion(files[0], setStatus)
+        : await capturePoseImages(files, setStatus);
+      if (!sendCompanionCommand({ cmd:"learnPoseMotion", ...motion })) throw new Error("Avatar-Viewer ist nicht erreichbar.");
+      setStatus(`Gelenke in ${motion.detected} von ${motion.sampled} Frames erkannt. Bewegung wird gespeichert …`);
+    } catch (error) {
+      setStatus(`Pose Motion fehlgeschlagen: ${error?.message || String(error)}`);
+    } finally { if (button) button.disabled = false; }
   });
   $("#companionStudioVideoFile")?.addEventListener("change", async (event) => {
     const files = Array.from(event.target.files || []);

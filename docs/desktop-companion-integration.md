@@ -202,3 +202,21 @@ The current bridge deliberately has no browser CORS support and binds only to lo
 - GC routing requires the WPF app and Unity player to be running. Infliction can now launch a selected GC WPF executable, but it does not yet build or package the Unity/WPF runtime.
 - The Unreal directory in the checked-out GC repository contains source assets but no Unreal project code; the current usable runtime is WPF + Unity.
 - This code has not been built or run in this turn.
+
+## Local pose capture
+
+The Companion panel's Pose Motion action imports a video or an ordered image
+sequence using the bundled MediaPipe Pose Landmarker. Video is sampled at up to
+10 frames per second, with a 60-second and 64 MiB limit. Image sequences accept
+2–60 PNG, JPEG or WebP files up to 8 MiB each, sorted naturally by filename
+and spaced 0.25 seconds apart. Processing runs locally in the renderer.
+
+Captured motions are saved in the viewer's IndexedDB with a pose_ filename
+prefix and can be requested through avatar.play_motion. The viewer retargets
+visible torso, arm and leg directions to the loaded avatar's skeleton. Capture
+supports one person and estimates screen-plane root movement. Occlusion,
+camera movement and ambiguous depth can reduce accuracy. Finger articulation,
+facial motion, joint twist and foot locking are not captured.
+
+The bundled runtime is @mediapipe/tasks-vision 0.10.32 and the model is
+Google's full Pose Landmarker. See the vendor NOTICE and LICENSE for sources.

@@ -47,6 +47,7 @@
 {
   "imports": {
     "three": "./js/three.module.js",
+    "three/examples/jsm/loaders/GLTFLoader.js": "./js/GLTFLoader.js",
     "@pixiv/three-vrm": "./js/three-vrm.module.js",
     "ara3d": "./vendor/ara3d/index.js"
   }
@@ -431,7 +432,6 @@ function loadVrm(url, requestId = null, generatedModel = null) {
       // Optimize materials for rendering
       if (loaded) {
         VRMUtils.removeUnnecessaryVertices(gltf.scene);
-        VRMUtils.combineSkeletons(gltf.scene);
       }
 
       const avatarScene = loaded?.scene || gltf.scene;
@@ -625,7 +625,28 @@ function animateBlink(dt) {
 
 function motionBoneNode(name) {
   const vrmName = String(name || '').replace(/^[A-Z]/, letter => letter.toLowerCase());
-  return vrm?.humanoid?.getNormalizedBoneNode(vrmName) || genericBones.get(name);
+  return vrm?.humanoid?.getNormalizedBoneNode(vrmName) || genericBones.get(vrmName);
+}
+
+const POSE_CHILDREN = {
+  Hips:'Spine', LeftUpperArm:'LeftLowerArm', LeftLowerArm:'LeftHand',
+  RightUpperArm:'RightLowerArm', RightLowerArm:'RightHand',
+  LeftUpperLeg:'LeftLowerLeg', LeftLowerLeg:'LeftFoot', LeftFoot:'LeftToes',
+  RightUpperLeg:'RightLowerLeg', RightLowerLeg:'RightFoot', RightFoot:'RightToes',
+};
+function bindPoseDirections(frames) {
+  const bindings = new Map();
+  for (const bone of frames.flatMap(frame => frame.bones || [])) {
+    if (!bone.direction || bindings.has(bone.bone)) continue;
+    const node = motionBoneNode(bone.bone), child = motionBoneNode(POSE_CHILDREN[bone.bone]);
+    if (!node || !child) continue;
+    const origin = node.getWorldPosition(new THREE.Vector3());
+    const local = child.getWorldPosition(new THREE.Vector3()).sub(origin);
+    if (local.lengthSq() < 1e-8) continue;
+    local.normalize().applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()).invert());
+    bindings.set(bone.bone, { node, local });
+  }
+  return bindings;
 }
 
 function applyMotion(now) {
@@ -666,6 +687,18 @@ function applyMotion(now) {
     if (!node) continue;
     const from = bonesA.get(name) || bone;
     const blend = Math.max(0, Math.min(1, Number(bone.blend ?? 1)));
+    if (from.direction && bone.direction) {
+      const binding = activeMotion.poseBindings?.get(name);
+      if (!binding) continue;
+      const target = new THREE.Vector3(from.direction.x, from.direction.y, from.direction.z)
+        .lerp(new THREE.Vector3(bone.direction.x, bone.direction.y, bone.direction.z), t).normalize();
+      const world = node.getWorldQuaternion(new THREE.Quaternion());
+      const current = binding.local.clone().applyQuaternion(world).normalize();
+      const correction = new THREE.Quaternion().setFromUnitVectors(current, target);
+      const parent = node.parent?.getWorldQuaternion(new THREE.Quaternion()) || new THREE.Quaternion();
+      node.quaternion.copy(parent.invert().multiply(correction).multiply(world));
+      continue;
+    }
     if ([from.qx, from.qy, from.qz, from.qw, bone.qx, bone.qy, bone.qz, bone.qw].every(Number.isFinite)) {
       const start = new THREE.Quaternion(from.qx, from.qy, from.qz, from.qw);
       const end = new THREE.Quaternion(bone.qx, bone.qy, bone.qz, bone.qw);
@@ -857,6 +890,25 @@ function handleHostCommand(msg) {
       }
       break;
     }
+    case 'learnPoseMotion': {
+      try {
+        const name = String(msg.name || '');
+        const frames = Array.isArray(msg.frames) ? msg.frames : [];
+        if (!vrm || !/^[A-Za-z0-9_-]{1,64}$/.test(name) || frames.length < 2 || frames.length > 600) throw new Error('Ungültige Posefolge oder kein Avatar geladen.');
+        const valid = frames.every(frame => Number.isFinite(frame.duration) && frame.duration > 0 &&
+          frame.root && ['x','y','z'].every(axis => Number.isFinite(frame.root[axis])) &&
+          Array.isArray(frame.bones) && frame.bones.length > 0 && frame.bones.length <= 11 && frame.bones.every(bone =>
+            Object.hasOwn(POSE_CHILDREN, bone.bone) && bone.direction && ['x','y','z'].every(axis => Number.isFinite(bone.direction[axis]))));
+        if (!valid) throw new Error('Ungültige Gelenkdaten.');
+        learnedMotions[name] = { description:String(msg.description || '').slice(0, 500), sourceHeight:1, frames };
+        void persistMotionLibrary(learnedMotions)
+          .then(() => postToHost({ event:'motionLearned', name, source:'pose' }))
+          .catch(error => postToHost({ event:'motionSaveError', name, message:String(error?.message || error).slice(0, 300) }));
+      } catch (error) {
+        postToHost({ event:'motionImportError', message:String(error?.message || error).slice(0, 300) });
+      }
+      break;
+    }
     case 'playMotion': {
       const motion = learnedMotions[String(msg.name || '')];
       if (motion) {
@@ -872,6 +924,7 @@ function handleHostCommand(msg) {
         const sourceHeight = Math.max(0.01, Number(motion.sourceHeight) || 1);
         activeMotion = {
           frames: motion.frames, started: performance.now(), basePose, rootNode,
+          poseBindings:bindPoseDirections(motion.frames),
           rootBase:rootNode?.position.clone() || null,
           rootScale:rootNode ? avatarHeight / sourceHeight : 0,
         };
