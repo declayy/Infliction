@@ -574,3 +574,18 @@ through the garment configuration and regenerated when the avatar loads.
 A position-based simulation follows the skeleton and uses approximate leg collision capsules. It is enabled by default for generated skirts and dresses. Use `avatar.cloth` with `enabled` to toggle it per avatar. The simulation can still clip in extreme poses. Fitted upper garments remain skinned shells. Export uses the resting skinned geometry.
 The Electron smoke test checks geometry, normalized weights, skeleton
 response, cloth movement, pinned waist, reset and creation/removal for all available cuts.
+
+
+### Reference skirt and dress silhouettes
+
+Attach a frontal full-body image and ask “Übernimm den Rock aus diesem Bild”
+or “Recreate the dress from this photo”. The local pose segmentation samples
+the visible fabric across the hips and estimates the hem, width profile and
+dominant color. The resulting skirt is rigged and simulated. Dress tops use
+the fitted shirt surface and the same sampled color. Multiple references
+contribute to the median shape. The profile is saved with the garment.
+
+The estimate requires visible hips and knees and a roughly frontal pose.
+Patterned fabric, occlusion, backgrounds and perspective can affect the
+result. It does not reconstruct hidden surfaces, sewing patterns or textures.
+Use a plain front view for best results.

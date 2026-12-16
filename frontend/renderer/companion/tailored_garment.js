@@ -10,6 +10,10 @@ export function validateTailoring(value) {
     const length=value.length??1;
     if(!Number.isFinite(length)||length<.35||length>1.75) return null;
     config.length=length;
+    if(value.flare!==undefined) {
+      if(!Array.isArray(value.flare)||value.flare.length!==5||!value.flare.every(v=>Number.isFinite(v)&&v>=1&&v<=2.8)) return null;
+      config.flare=value.flare.slice();
+    }
   }
   return config;
 }
@@ -82,7 +86,8 @@ function createSkirtMesh(sources,boneMap,config,material) {
   const rings=12, sides=48, length=config.length||1;
   for(let row=0;row<=rings;row++) {
     const t=row/rings, y=bodyHeight*.055*(1-t)-legLength*length*t;
-    const flare=1+(.22+config.looseness*.55)*t*t;
+    const f=t*4, i=Math.min(3,Math.floor(f)), u=f-i;
+    const flare=config.flare ? config.flare[i]*(1-u)+config.flare[i+1]*u : 1+(.22+config.looseness*.55)*t*t;
     for(let col=0;col<=sides;col++) {
       const angle=col/sides*Math.PI*2, x=Math.cos(angle), z=Math.sin(angle);
       const pleat=1+(.012+config.looseness*.025)*t*Math.cos(angle*12);

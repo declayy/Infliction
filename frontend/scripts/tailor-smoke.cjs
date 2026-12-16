@@ -41,7 +41,7 @@ http.createServer((req,res)=>{
      const {createTailoredGarment,GARMENT_STYLES}=await import('./tailored_garment.js');
      const counts=[];
      for(const style of GARMENT_STYLES){
-       const g=createTailoredGarment(vrm,rawGarmentBone,{style,color:'#336699',...(['skirt','dress'].includes(style)?{length:1.5}:{})});
+       const g=createTailoredGarment(vrm,rawGarmentBone,{style,color:'#336699',...(['skirt','dress'].includes(style)?{length:1.5,flare:[1,1.1,1.3,1.6,2]}:{})});
        for(const mesh of g.meshes){
          const weights=mesh.geometry.attributes.skinWeight;
          for(let i=0;i<weights.count;i++){

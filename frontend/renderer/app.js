@@ -2499,6 +2499,35 @@ async function sendMessage(options = {}) {
     }
   }
   if (images.length && companionCapabilities.loaded) {
+    const {referenceGarmentIntent,estimateReferenceGarment}=await import("./companion/reference_garment.js");
+    const style=referenceGarmentIntent(text);
+    if(style && !/(?:farb|color|colour)/i.test(text)) {
+      referenceShapePending=true;
+      try {
+        setStatus("Kleidungsform wird aus der Referenz geschätzt …");
+        const config=await estimateReferenceGarment(images.map(image=>image.dataUrl),style);
+        if(!config) throw new Error("Keine ausreichend erkennbare frontale Kleidungsform gefunden.");
+        if(state.pendingImages!==images||input.value.trim()!==text||state.transitioning) throw new Error("Eingabe wurde während der Bildanalyse geändert.");
+        const saved=await new Promise(resolve=>{
+          const requestId="reference-garment-"+Date.now();
+          const timer=window.setTimeout(()=>{pendingSculpts.delete(requestId);resolve(false);},60000);
+          pendingSculpts.set(requestId,ok=>{window.clearTimeout(timer);resolve(ok);});
+          if(!sendCompanionCommand({cmd:"tailorGarment",config,requestId})) {
+            window.clearTimeout(timer);pendingSculpts.delete(requestId);resolve(false);
+          }
+        });
+        if(!saved) throw new Error("Kleidungsform konnte nicht gespeichert werden.");
+        await api("/api/companion/renderer/activate",{method:"POST"});
+        addMessage("user",escapeHtml(text)+images.map(image=>'<img class="chat-image" src="'+image.dataUrl+'" alt="Referenz">').join(""));
+        addMessage("assistant","Kleidungsform aus der Referenz angepasst und gespeichert.");
+        input.value="";state.pendingImages=[];state.pendingImageBytes=0;
+        state.pendingImageGeneration++;renderPendingImage();autoGrow();setStatus("Kleidungsform gespeichert.");
+      } catch(error) {setStatus(error.message||"Kleidungsanpassung fehlgeschlagen.");}
+      finally {referenceShapePending=false;}
+      return;
+    }
+  }
+  if (images.length && companionCapabilities.loaded) {
     const {clothingColorIntent,estimateClothingColors} = await import("./companion/reference_clothing.js");
     if (clothingColorIntent(text)) {
       referenceShapePending = true;
