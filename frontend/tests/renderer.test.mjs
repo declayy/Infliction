@@ -1714,6 +1714,25 @@ test("atmosphere effects default on and persist independent toggles", async (t) 
   assert.equal(saved.schemaVersion, 12);
 });
 
+test("numeric appearance commands persist without visible sliders", async (t) => {
+  const { window } = await makeRenderer();
+  t.after(() => window.close());
+  const settings = { appearance:{} };
+  let commits = 0;
+  const controller = window.InflictionAppearance.create({
+    settings, persistSettings:() => commits++, getMonaco:() => null, refreshMonaco:() => {}
+  });
+  assert.equal(controller.setNumeric("appearance.surface.editor", 61), true);
+  assert.equal(settings.appearance.surfaces.editor, 61);
+  assert.equal(controller.setNumeric("appearance.edge.topbar.width", 2.5), true);
+  assert.equal(settings.appearance.edges.topbar.width, 2.5);
+  assert.equal(controller.setNumeric("appearance.radius", 999), true);
+  assert.equal(settings.appearance.radius, 24);
+  assert.equal(controller.setNumeric("appearance.unknown", 1), false);
+  assert.equal(commits, 3);
+  assert.equal(window.document.querySelectorAll('input[type="range"]').length, 0);
+});
+
 test("appearance preset and custom palette update live and persist", async (t) => {
   const { window } = await makeRenderer();
   t.after(() => window.close());

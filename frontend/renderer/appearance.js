@@ -310,7 +310,7 @@
           const row = document.createElement("label");
           row.textContent = label;
           const input = document.createElement("input");
-          input.type = type;
+          input.type = type === "range" ? "hidden" : type;
           input.dataset.appearanceEdge = `${area}:${property}`;
           if (type === "range") {
             input.min = "0";
@@ -548,7 +548,28 @@
       });
     }
 
-    return { initialize, bind, apply };
+    function setNumeric(key, value) {
+      if (!Number.isFinite(value)) return false;
+      const ranges = { radius:[0,24,1], borderWidth:[0,3,.5], backgroundOpacity:[0,100,1],
+        backgroundBlur:[0,20,1], overlayOpacity:[0,100,1], intensity:[0,100,1] };
+      const parts = key.split(".");
+      if (parts[0] !== "appearance") return false;
+      let owner, property, range;
+      if (parts.length === 2 && Object.hasOwn(ranges, parts[1])) {
+        property = parts[1]; owner = property === "intensity" ? appearance.effects : appearance; range = ranges[property];
+      } else if (parts.length === 3 && parts[1] === "surface" && Object.hasOwn(appearance.surfaces, parts[2])) {
+        owner = appearance.surfaces; property = parts[2]; range = [10,100,1];
+      } else if (parts.length === 4 && parts[1] === "edge" && Object.hasOwn(appearance.edges, parts[2]) &&
+        ["width","radius"].includes(parts[3])) {
+        owner = appearance.edges[parts[2]]; property = parts[3]; range = property === "width" ? [0,4,.5] : [0,24,1];
+      } else return false;
+      const [min,max,step] = range;
+      owner[property] = Math.round(Math.max(min, Math.min(max, value)) / step) * step;
+      syncControls(); apply(); commit();
+      return true;
+    }
+
+    return { initialize, bind, apply, setNumeric };
   }
 
   window.InflictionAppearance = { create, normalize, presets: PRESETS, tokens: COLOR_TOKENS, profiles: PRESET_PROFILES };

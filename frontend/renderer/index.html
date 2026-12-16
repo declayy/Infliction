@@ -607,11 +607,11 @@
             <span>Nur lokale Modelle für Chatantworten</span>
           </label>
           <label>Temperature
-            <input type="range" id="setTemp" min="0" max="1.5" step="0.1" value="0.6" />
+            <input type="hidden" id="setTemp" min="0" max="1.5" step="0.1" value="0.6" />
             <span id="tempVal" class="val">0.6</span>
           </label>
           <label>Top-P
-            <input type="range" id="setTopP" min="0" max="1" step="0.01" value="0.9" />
+            <input type="hidden" id="setTopP" min="0" max="1" step="0.01" value="0.9" />
             <span id="topPVal" class="val">0.90</span>
           </label>
           <label>Top-K (lokale Modelle)
@@ -809,9 +809,9 @@
             <input id="appearanceBackgroundInput" class="hidden" type="file" accept="image/png,image/jpeg,image/webp" />
           </div>
           <span id="appearanceImageStatus" class="appearance-status" aria-live="polite"></span>
-          <label class="studio-range"><span>Bildsichtbarkeit</span><input id="appearanceBackgroundOpacity" type="range" min="0" max="100" step="1" value="100" /><output data-range-output="backgroundOpacity">100%</output></label>
-          <label class="studio-range"><span>Weichzeichnung</span><input id="appearanceBackgroundBlur" type="range" min="0" max="20" step="1" value="0" /><output data-range-output="backgroundBlur">0px</output></label>
-          <label class="studio-range"><span>Overlay-Tönung</span><input id="appearanceOverlayOpacity" type="range" min="0" max="100" step="1" value="22" /><output data-range-output="overlayOpacity">22%</output></label>
+          <label class="studio-range"><span>Bildsichtbarkeit</span><input id="appearanceBackgroundOpacity" type="hidden" min="0" max="100" step="1" value="100" /><output data-range-output="backgroundOpacity">100%</output></label>
+          <label class="studio-range"><span>Weichzeichnung</span><input id="appearanceBackgroundBlur" type="hidden" min="0" max="20" step="1" value="0" /><output data-range-output="backgroundBlur">0px</output></label>
+          <label class="studio-range"><span>Overlay-Tönung</span><input id="appearanceOverlayOpacity" type="hidden" min="0" max="100" step="1" value="22" /><output data-range-output="overlayOpacity">22%</output></label>
         </section>
         <section class="studio-section" id="paletteSection" hidden>
           <div class="studio-section-head"><strong>Farbkontrolle</strong><span>Jeder Ton editierbar</span></div>
@@ -821,18 +821,18 @@
         <section class="studio-section" id="surfaceSection" hidden>
           <div class="studio-section-head"><strong>Flächentransparenz</strong><span>Pro Bereich</span></div>
           <div id="appearanceSurfaces" class="studio-ranges">
-            <label class="studio-range"><span>Explorer</span><input type="range" min="10" max="100" value="80" data-appearance-surface="sidebar" /><output data-surface-output="sidebar">80%</output></label>
-            <label class="studio-range"><span>Editor</span><input type="range" min="10" max="100" value="46" data-appearance-surface="editor" /><output data-surface-output="editor">46%</output></label>
-            <label class="studio-range"><span>Chat</span><input type="range" min="10" max="100" value="80" data-appearance-surface="chat" /><output data-surface-output="chat">80%</output></label>
-            <label class="studio-range"><span>Design Studio</span><input type="range" min="10" max="100" value="90" data-appearance-surface="studio" /><output data-surface-output="studio">90%</output></label>
+            <label class="studio-range"><span>Explorer</span><input type="hidden" min="10" max="100" value="80" data-appearance-surface="sidebar" /><output data-surface-output="sidebar">80%</output></label>
+            <label class="studio-range"><span>Editor</span><input type="hidden" min="10" max="100" value="46" data-appearance-surface="editor" /><output data-surface-output="editor">46%</output></label>
+            <label class="studio-range"><span>Chat</span><input type="hidden" min="10" max="100" value="80" data-appearance-surface="chat" /><output data-surface-output="chat">80%</output></label>
+            <label class="studio-range"><span>Design Studio</span><input type="hidden" min="10" max="100" value="90" data-appearance-surface="studio" /><output data-surface-output="studio">90%</output></label>
           </div>
           <div class="studio-section-head studio-edge-head"><strong>Rahmen je Bereich</strong><span>Farbe · Stärke · Rundung</span></div>
           <div id="appearanceEdges" class="studio-edge-grid"></div>
           <label class="studio-finish">Rahmenfinish
             <select id="appearanceEdgeFinish"><option>Soft glass</option><option>Sharp line</option><option>Glow edge</option><option>Hand-drawn</option></select>
           </label>
-          <label class="studio-range"><span>Globale Rundung</span><input id="appearanceRadius" type="range" min="0" max="24" step="1" value="8" /><output data-range-output="radius">8px</output></label>
-          <label class="studio-range"><span>Globale Rahmenstärke</span><input id="appearanceBorderWidth" type="range" min="0" max="3" step="0.5" value="1" /><output data-range-output="borderWidth">1px</output></label>
+          <label class="studio-range"><span>Globale Rundung</span><input id="appearanceRadius" type="hidden" min="0" max="24" step="1" value="8" /><output data-range-output="radius">8px</output></label>
+          <label class="studio-range"><span>Globale Rahmenstärke</span><input id="appearanceBorderWidth" type="hidden" min="0" max="3" step="0.5" value="1" /><output data-range-output="borderWidth">1px</output></label>
         </section>
         <section class="studio-section" id="effectsSection" hidden>
           <div class="studio-section-head"><strong>Atmosphärische Effekte</strong><span>Bewegungssensitiv</span></div>
@@ -846,7 +846,7 @@
             <label class="studio-effect"><input type="checkbox" data-appearance-effect="motes" checked /><span>Schwebende Partikel</span></label>
             <label class="studio-effect"><input type="checkbox" data-appearance-effect="depth" checked /><span>Parallax-Tiefe</span></label>
           </div>
-          <label class="studio-range"><span>Effektintensität</span><input id="appearanceEffectIntensity" type="range" min="0" max="100" value="55" /><output data-range-output="effectIntensity">55%</output></label>
+          <label class="studio-range"><span>Effektintensität</span><input id="appearanceEffectIntensity" type="hidden" min="0" max="100" value="55" /><output data-range-output="effectIntensity">55%</output></label>
         </section>
         <div class="studio-save-row"><button id="appearanceExport" type="button">Design exportieren</button><button id="appearanceReset" type="button">Standard wiederherstellen</button></div>
       </div>

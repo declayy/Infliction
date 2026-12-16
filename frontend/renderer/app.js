@@ -2310,6 +2310,28 @@ async function sendMessage(options = {}) {
   hideSlashMenu();
   const text = input.value.trim();
   const images = state.pendingImages || [];
+  if (!images.length && /^(?:\/setting\s|setze\s|set\s)/i.test(text)) {
+    const { parseNumericSetting } = await import("./setting_commands.js");
+    const setting = parseNumericSetting(text);
+    if (setting) {
+      const { key, value } = setting;
+      let ok = Number.isFinite(value);
+      if (key.startsWith("model.")) {
+        const property = key.slice(6);
+        state.settings[property] = property === "temperature" ? clampTemperature(value)
+          : property === "top_p" ? clampTopP(value) : clampTopK(value);
+        $("#setTemp").value = state.settings.temperature;
+        $("#tempVal").textContent = state.settings.temperature.toFixed(1);
+        $("#setTopP").value = state.settings.top_p;
+        $("#topPVal").textContent = state.settings.top_p.toFixed(2);
+        $("#setTopK").value = state.settings.top_k;
+        persistSettings();
+      } else ok = appearanceController.setNumeric(key, value);
+      if (ok) { input.value = ""; autoGrow(); setStatus(`Einstellung ${key} gespeichert.`); }
+      return;
+    }
+    if (/^\/setting\s/i.test(text)) { setStatus("Unbekannte Einstellung. Beispiel /setting appearance.radius 8"); return; }
+  }
   const handsFreeCommand = text.toLowerCase().replace(/[.!]$/, "");
   if (!images.length && ["/handsfree on", "freisprechen an", "/handsfree off", "freisprechen aus"].includes(handsFreeCommand)) {
     input.value = "";
@@ -6057,6 +6079,7 @@ let companionCapabilities = { loaded: false, morphs: [], materials: [], expressi
 const pendingAvatarGenerations = new Map();
 const pendingAvatarLoads = new Map();
 const pendingMotionSaves = new Map();
+const pendingHeldPoses = new Map();
 const pendingGarmentCommands = new Map();
 let companionCapabilitiesPublished = Promise.resolve();
 let desktopMouseInteractive = null;
@@ -6124,6 +6147,11 @@ function handleCompanionViewerMessage(event) {
   if (event.origin !== location.origin || event.source !== $("#companionViewer")?.contentWindow) return;
   const message = event.data;
   if (message?.channel !== "infliction-companion") return;
+  if (message.event === "heldPoseChanged") {
+    const resolve = pendingHeldPoses.get(message.requestId);
+    pendingHeldPoses.delete(message.requestId);
+    resolve?.(!!message.ok);
+  }
   if (message.event === "avatarPreferencesError") {
     const status = $("#companionStatus");
     if (status) { status.textContent = "Avatar-Einstellungen konnten nicht dauerhaft gespeichert oder geladen werden: " + (message.message || "Unbekannter Fehler"); status.classList.add("err"); }
@@ -6519,6 +6547,16 @@ async function pollCompanionCommands() {
           }
         });
         result = result?.event === "avatarGenerated";
+      } else if (task.command === "avatar.pose") {
+        const { validateHeldPose } = await import("./companion/held_pose.js");
+        const pose = validateHeldPose(args);
+        result = !!pose && companionCapabilities.loaded && await new Promise(resolve => {
+          const timer = window.setTimeout(() => { pendingHeldPoses.delete(task.id); resolve(false); }, 10000);
+          pendingHeldPoses.set(task.id, ok => { window.clearTimeout(timer); resolve(ok); });
+          if (!sendCompanionCommand({ cmd:"setHeldPose", pose, requestId:task.id })) {
+            window.clearTimeout(timer); pendingHeldPoses.delete(task.id); resolve(false);
+          }
+        });
       } else if (task.command === "avatar.gaze") {
         const target = String(args.target || "");
         const valid = ["camera", "cursor", "left", "right", "up", "down", "away"].includes(target) &&

@@ -295,6 +295,22 @@ Use `avatar.gaze` with `target` set to `camera`, `cursor`, `left`,
 returns the gaze to the camera. VRM eye tracking requires a look-at component;
 generic humanoid GLBs can use the head movement when a head bone is mapped.
 
+Use `avatar.pose` to hold a pose. Supply `bones` with entries such as
+`{"bone":"LeftUpperArm","z":63}` and optionally `duration` in seconds.
+Angles are local XYZ degrees relative to the neutral pose. Missing axes
+default to zero. Other held bones remain unchanged. Use `{"reset":true}`
+to release all held bones. Poses are saved per model and are temporarily
+overridden by playing motion clips. The VRM neutral idle has arms lowered.
+
+Numeric settings have no sliders. Type or say `Setze Temperatur auf 0,7`,
+`Setze Editor-Fläche auf 60 Prozent` or `Setze globale Rundung auf 12`.
+The explicit form `/setting appearance.edge.topbar.width 2` also works.
+Supported keys include `model.temperature`, `model.top_p`, `model.top_k`,
+`appearance.radius`, `appearance.borderWidth`, `appearance.backgroundOpacity`,
+`appearance.backgroundBlur`, `appearance.overlayOpacity`, `appearance.intensity`,
+`appearance.surface.<sidebar|editor|chat|studio>` and
+`appearance.edge.<explorer|editor|studio|topbar>.<width|radius>`.
+
 ## Imported rigged clothing
 
 Ask the companion to wear a local, self-contained GLB with

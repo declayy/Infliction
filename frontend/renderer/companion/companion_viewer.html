@@ -62,6 +62,7 @@ import { BVHLoader } from './js/BVHLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createCharacter } from 'ara3d';
 import { GazeController } from './gaze.js';
+import { validateHeldPose, poseBlend } from './held_pose.js';
 
 function readStoredJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
@@ -288,6 +289,8 @@ renderer.domElement.addEventListener('pointerleave', () => {
 let characterConfig = readStoredJson('inflictionCharacterConfig', null);
 let avatarPreferenceKey = null;
 let avatarPreferenceStorageReady = true;
+let heldPoseValues = {};
+const heldPoseTracks = new Map();
 
 function saveCharacterConfig() {
   persistAvatarPreferences();
@@ -341,7 +344,7 @@ let garmentVisibility = Object.assign(Object.create(null), readStoredJson('infli
 
 function persistAvatarPreferences() {
   if (!avatarPreferenceKey) return;
-  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords };
+  const preferences = { characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues };
   try {
     localStorage.setItem(avatarPreferenceKey, JSON.stringify(preferences));
   } catch (_) {}
@@ -382,6 +385,7 @@ async function activateAvatarPreferences(id, generation) {
     } catch (_) {}
   }
   characterConfig = preferences?.characterConfig || null;
+  heldPoseValues = preferences?.heldPose && typeof preferences.heldPose === 'object' ? preferences.heldPose : {};
   selectedOutfit = typeof preferences?.selectedOutfit === 'string' ? preferences.selectedOutfit : '';
   garmentVisibility = Object.assign(Object.create(null), preferences?.garmentVisibility || {});
   wornGarmentRecords = Array.isArray(preferences?.wornGarments) ? preferences.wornGarments.filter(
@@ -664,6 +668,10 @@ function loadVrm(url, requestId = null, generatedModel = null, character = null,
       scene.add(avatarScene);
       vrm = loaded || { scene: avatarScene, expressionManager: null, humanoid: null, update: () => {} };
       if (vrm.lookAt) { vrm.lookAt.target = gazeTarget; vrm.lookAt.autoUpdate = true; }
+      heldPoseTracks.clear();
+      const restoredPose = Object.entries(heldPoseValues).map(([bone, angles]) => ({ bone, ...angles }))
+        .filter(entry => motionBoneNode(entry.bone));
+      if (restoredPose.length) setHeldPose({ bones:restoredPose, duration:0 }, false);
       if (avatarMixer) gltf.animations.forEach(clip => avatarMixer.clipAction(clip).play());
       supportedOutfits = discoverOutfits();
       if (selectedOutfit && supportedOutfits.includes(selectedOutfit)) applyOutfit(selectedOutfit);
@@ -769,7 +777,7 @@ async function generateAvatar(input, options, requestId) {
     if (currentAvatarInput && model?.id && avatarPreferenceKey) {
       try {
         await window.parent.infliction.saveAvatarPreferences(model.id, {
-          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords
+          characterConfig, selectedOutfit, garmentVisibility, wornGarments:wornGarmentRecords, heldPose:heldPoseValues
         });
       } catch (error) {
         postToHost({ event:'avatarPreferencesError', message:String(error?.message || error).slice(0, 300) });
@@ -838,10 +846,10 @@ function animateIdle(dt) {
 
   // Subtle arm sway
   const lArm = vrm.humanoid.getNormalizedBoneNode('leftUpperArm');
-  if (lArm) { lArm.rotation.z = 0.08 + Math.sin(breathPhase) * 0.012; }
+  if (lArm) { lArm.rotation.z = -1.10 + Math.sin(breathPhase) * 0.012; }
 
   const rArm = vrm.humanoid.getNormalizedBoneNode('rightUpperArm');
-  if (rArm) { rArm.rotation.z = -(0.08 + Math.sin(breathPhase) * 0.012); }
+  if (rArm) { rArm.rotation.z = 1.10 - Math.sin(breathPhase) * 0.012; }
 }
 
 function animateBlink(dt) {
@@ -883,6 +891,52 @@ function animateBlink(dt) {
 function motionBoneNode(name) {
   const vrmName = String(name || '').replace(/^[A-Z]/, letter => letter.toLowerCase());
   return vrm?.humanoid?.getNormalizedBoneNode(vrmName) || genericBones.get(vrmName);
+}
+
+function neutralPoseQuaternion(name, node) {
+  if (!vrm?.humanoid) return node.quaternion.clone();
+  const z = name === 'LeftUpperArm' ? -1.10 : name === 'RightUpperArm' ? 1.10 : 0;
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, z));
+}
+
+function setHeldPose(input, persist = true) {
+  const pose = validateHeldPose(input);
+  if (!vrm || !pose || pose.bones.some(entry => !motionBoneNode(entry.bone))) return false;
+  if (activeMotion) {
+    for (const [name, base] of activeMotion.basePose) {
+      const node = motionBoneNode(name);
+      if (node) { node.rotation.copy(base.rotation); node.position.copy(base.position); }
+    }
+    activeMotion = null;
+  }
+  const now = performance.now(), radians = Math.PI / 180;
+  if (pose.reset) {
+    heldPoseValues = {};
+    for (const track of heldPoseTracks.values()) {
+      track.from.copy(track.node.quaternion);
+      track.to.copy(track.base);
+      track.started = now; track.duration = pose.duration; track.release = true;
+    }
+  } else {
+    for (const entry of pose.bones) {
+      const node = motionBoneNode(entry.bone);
+      const base = heldPoseTracks.get(entry.bone)?.base || neutralPoseQuaternion(entry.bone, node);
+      const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(entry.x*radians, entry.y*radians, entry.z*radians, 'XYZ'));
+      heldPoseTracks.set(entry.bone, { node, base, from:node.quaternion.clone(),
+        to:base.clone().multiply(delta), started:now, duration:pose.duration, release:false });
+      heldPoseValues[entry.bone] = { x:entry.x, y:entry.y, z:entry.z };
+    }
+  }
+  if (persist) persistAvatarPreferences();
+  return true;
+}
+
+function applyHeldPose(now) {
+  for (const [name, track] of heldPoseTracks) {
+    const blend = poseBlend((now-track.started)/1000, track.duration);
+    track.node.quaternion.copy(track.from).slerp(track.to, blend);
+    if (blend === 1 && track.release) heldPoseTracks.delete(name);
+  }
 }
 
 const POSE_CHILDREN = {
@@ -1045,6 +1099,7 @@ function updateGaze(dt) {
 
   updateGaze(dt);
   animateIdle(dt);
+  applyHeldPose(performance.now());
   applyMotion(performance.now());
   animateBlink(dt);
   lerpEmotions(dt);
@@ -1098,6 +1153,9 @@ function handleHostCommand(msg) {
       break;
     case 'setGaze':
       postToHost({ event:'gazeChanged', ok:gaze.set(msg.target, msg.duration), target:gaze.target });
+      break;
+    case 'setHeldPose':
+      postToHost({ event:'heldPoseChanged', requestId:msg.requestId, ok:setHeldPose(msg.pose) });
       break;
     case 'setSpeechLevel':
       externalSpeechLevel = msg.level === null ? null : Math.max(0, Math.min(1, Number(msg.level) || 0));
