@@ -220,3 +220,20 @@ facial motion, joint twist and foot locking are not captured.
 
 The bundled runtime is @mediapipe/tasks-vision 0.10.32 and the model is
 Google's full Pose Landmarker. See the vendor NOTICE and LICENSE for sources.
+
+## Local voice commands
+
+The microphone button in Avatar Studio and desktop overlay records until
+clicked again, or for at most 29 seconds. Infliction converts the recording
+to mono 16 kHz PCM and transcribes it with whisper.cpp locally. The resulting
+text is submitted to the same agent as a typed prompt.
+
+The default Windows paths are
+`F:/AIModels/whisper.cpp-v1.7.6/Release/whisper-cli.exe` and
+`F:/AIModels/whisper.cpp-v1.7.6/ggml-base.bin`. Override them with
+`INFLICTION_WHISPER_CLI` and `INFLICTION_WHISPER_MODEL` before starting
+Infliction. Install the matching Windows release and a multilingual model
+from https://github.com/ggml-org/whisper.cpp and
+https://huggingface.co/ggerganov/whisper.cpp. Audio is processed locally and
+temporary files are removed after transcription. Microphone permission is
+required. Voice output and continuous wake-word detection are separate features.

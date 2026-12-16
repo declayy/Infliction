@@ -663,6 +663,30 @@ async def health() -> dict:
 
 from companion_bridge import bridge as companion_bridge
 from gc_companion_adapter import command as gc_companion_command, status as gc_companion_status
+import companion_speech
+
+
+@app.get("/api/companion/speech/status")
+async def companion_speech_status() -> dict[str, bool]:
+    return {"available": companion_speech.available()}
+
+
+@app.post("/api/companion/speech/transcribe")
+async def companion_speech_transcribe(request: Request, language: str = "auto") -> dict[str, str]:
+    if request.headers.get("content-type", "").split(";")[0] != "audio/wav":
+        raise HTTPException(415, "Erwartet wird audio/wav.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > companion_speech.MAX_BYTES:
+            raise HTTPException(413, "Die Aufnahme ist zu groß.")
+        data.extend(chunk)
+    try:
+        text = await asyncio.to_thread(companion_speech.transcribe, bytes(data), language)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (FileNotFoundError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return {"text": text}
 
 
 @app.get("/api/companion/status")

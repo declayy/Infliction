@@ -501,6 +501,8 @@ body:not(.art-motes) .design-motes { display: none; }
 .companion-studio-actions { display: flex; justify-content: flex-end; gap: 5px; margin-top: 6px; }
 .companion-studio-actions button { padding: 5px 8px; border: 1px solid var(--ui-edge); border-radius: 6px; background: color-mix(in srgb, var(--violet-hot) 13%, transparent); color: var(--ui-text); font-size: 9px; cursor: pointer; }
 .companion-studio-actions button:hover { border-color: var(--ui-edge-strong); }
+.companion-studio-actions button.recording,
+.companion-overlay-controls button.recording { color: #ff7777; border-color: #ff5555; }
 .companion-studio-refs { margin-top: 5px; color: var(--ui-muted); font-size: 9px; overflow-wrap: anywhere; }
 body:not(.avatar-overlay) .companion-overlay-controls { display: none; }
 body:not(.avatar-overlay) #companionOverlayReturn { display: none; }

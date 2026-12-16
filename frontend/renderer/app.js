@@ -6102,6 +6102,7 @@ function validateCompanionMotion(args) {
 }
 
 let companionVoiceRecognition = null;
+let companionVoiceBusy = false;
 function sendCompanionOverlayPrompt() {
   const prompt = document.body.classList.contains("avatar-overlay")
     ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
@@ -6212,35 +6213,46 @@ async function captureCompanionScreen() {
   }
 }
 
-function startCompanionVoiceInput() {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) {
-    const status = $("#companionStatus");
-    if (status) { status.textContent = "Spracherkennung wird von dieser Electron-Version nicht unterstützt."; status.classList.add("err"); }
+async function startCompanionVoiceInput() {
+  if (companionVoiceRecognition) {
+    companionVoiceRecognition.stop();
     return;
   }
-  if (companionVoiceRecognition) { companionVoiceRecognition.stop(); companionVoiceRecognition = null; return; }
-  const recognition = new Recognition();
-  companionVoiceRecognition = recognition;
-  recognition.lang = navigator.language || "de-DE";
-  recognition.interimResults = true;
-  recognition.onresult = (event) => {
-    const transcript = Array.from(event.results).map((result) => result[0]?.transcript || "").join("").trim();
-    const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
-    if (prompt) prompt.value = transcript;
-  };
-  recognition.onerror = (event) => {
-    const status = $("#companionStatus");
-    if (status) { status.textContent = `Spracheingabe: ${event.error}`; status.classList.add("err"); }
-  };
-  recognition.onend = () => {
+  if (companionVoiceBusy) return;
+  const prompt = document.body.classList.contains("avatar-overlay")
+    ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
+  const button = prompt?.id === "companionOverlayPrompt" ? $("#companionOverlayVoice") : $("#companionStudioVoice");
+  if (!prompt) return;
+  companionVoiceBusy = true;
+  if (button) button.disabled = true;
+  try {
+    const status = await api("/api/companion/speech/status");
+    if (!status.available) throw new Error("Lokales Whisper fehlt. Whisper-Pfade in der Backend-Konfiguration setzen.");
+    setStatus("Mikrofon wird geöffnet …");
+    const { recordCommand } = await import("./companion/voice_capture.js");
+    const recording = await recordCommand();
+    companionVoiceRecognition = recording;
+    if (button) { button.disabled = false; button.classList.add("recording"); }
+    setStatus("Aufnahme läuft · erneut auf das Mikrofon klicken zum Senden.");
+    const wav = await recording.finished;
+    if (button) button.disabled = true;
+    setStatus("Whisper transkribiert lokal …");
+    const language = (navigator.language || "auto").split("-")[0].toLowerCase();
+    const result = await api("/api/companion/speech/transcribe?language=" + encodeURIComponent(language), {
+      method:"POST", headers:{ "Content-Type":"audio/wav" }, body:wav, timeoutMs:125000
+    });
+    const text = String(result.text || "").trim();
+    if (!text) { setStatus("Keine Sprache erkannt."); return; }
+    prompt.value = [prompt.value.trim(), text].filter(Boolean).join(" ");
+    sendCompanionOverlayPrompt();
+  } catch (error) {
+    setStatus("Spracheingabe fehlgeschlagen: " + (error?.message || String(error)));
+  } finally {
     companionVoiceRecognition = null;
-    const prompt = document.body.classList.contains("avatar-overlay") ? $("#companionOverlayPrompt") : $("#companionStudioPrompt");
-    if (prompt?.value.trim()) sendCompanionOverlayPrompt();
-  };
-  recognition.start();
+    companionVoiceBusy = false;
+    if (button) { button.disabled = false; button.classList.remove("recording"); }
+  }
 }
-
 let companionCommandLoop = false;
 async function pollCompanionCommands() {
   if (companionCommandLoop) return;
