@@ -36,6 +36,16 @@ http.createServer((req,res)=>{
    if(!normalized||bright.color.r!==2)throw Error('bright texture normalization failed');
    const loader=new GLTFLoader();loader.register(parser=>new VRMLoaderPlugin(parser));
    const vrm=await loader.loadAsync('/companion/models/yuki.vrm');
+   const {createTailoredGarment}=await import('/companion/tailored_garment.js');
+   const {encodeFabric,FABRIC_SIZE}=await import('/companion/fabric_texture.js');
+   const fabric=encodeFabric(new Uint8Array(FABRIC_SIZE*FABRIC_SIZE*3).fill(100));
+   const garment=createTailoredGarment(vrm.userData.vrm,n=>vrm.userData.vrm.humanoid.getRawBoneNode(n),{style:'skirt',fabric});
+   const fabricBytes=await exportAvatarScene(vrm.scene);
+   const fabricRound=await new GLTFLoader().parseAsync(fabricBytes.buffer,'');
+   let fabricFound=false;
+   fabricRound.scene.traverse(n=>{if(n.isMesh&&n.name.includes('skirt')&&n.material?.map)fabricFound=true;});
+   if(!fabricFound)throw Error('fabric texture lost during export');
+   garment.dispose();
    const sourceMaps=new Set();
    vrm.scene.traverse(n=>{if(n.isMesh)for(const m of [n.material].flat())if(m?.map)sourceMaps.add(m.name);});
    if(!sourceMaps.size)throw Error('no source textures');

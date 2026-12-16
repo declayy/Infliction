@@ -581,11 +581,11 @@ response, cloth movement, pinned waist, reset and creation/removal for all avail
 Attach a frontal full-body image and ask “Übernimm den Rock aus diesem Bild”
 or “Recreate the dress from this photo”. The local pose segmentation samples
 the visible fabric across the hips and estimates the hem, width profile and
-dominant color. The resulting skirt is rigged and simulated. Dress tops use
+dominant color and a compact 32×32 visible fabric swatch. The swatch is wrapped around the skirt and repeated on its back. The resulting skirt is rigged and simulated. Dress tops use
 the fitted shirt surface and the same sampled color. Multiple references
 contribute to the median shape. The profile is saved with the garment.
 
 The estimate requires visible hips and knees and a roughly frontal pose.
 Patterned fabric, occlusion, backgrounds and perspective can affect the
-result. It does not reconstruct hidden surfaces, sewing patterns or textures.
+result. It does not reconstruct hidden surfaces or sewing patterns. Fabric detail is limited to the sampled swatch.
 Use a plain front view for best results.

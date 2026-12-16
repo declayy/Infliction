@@ -1,4 +1,5 @@
 import {createLandmarker} from './pose_capture.js';
+import {FABRIC_SIZE,encodeFabric} from './fabric_texture.js';
 
 export function referenceGarmentIntent(text) {
   const s=String(text||'');
@@ -60,7 +61,17 @@ export function measureSkirt({points,mask,mw,mh,pixels,width,height}) {
     const near=widths.filter(v=>Math.abs(v.t-t)<.12);
     return clamp((near.length?median(near.map(v=>v.w)):base)/base,1,2.8);
   });
-  return {length,flare,color:'#'+color.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')};
+  const swatch=new Uint8Array(FABRIC_SIZE*FABRIC_SIZE*3);
+  for(let row=0;row<FABRIC_SIZE;row++) {
+    const t=.08+(length-.08)*(row+.5)/FABRIC_SIZE;
+    const section=widths.reduce((a,b)=>Math.abs(a.t-t)<Math.abs(b.t-t)?a:b);
+    for(let col=0;col<FABRIC_SIZE;col++) {
+      const x=center(t)+((col+.5)/FABRIC_SIZE-.5)*section.w*.90;
+      const c=rgb(x,hip.y+dy*t)||color;
+      swatch.set(c,(row*FABRIC_SIZE+col)*3);
+    }
+  }
+  return {length,flare,fabric:encodeFabric(swatch),color:'#'+color.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')};
 }
 export async function estimateReferenceGarment(urls,style) {
   if(!['skirt','dress'].includes(style)||!Array.isArray(urls)||!urls.length||urls.length>8) return null;
@@ -85,6 +96,6 @@ export async function estimateReferenceGarment(urls,style) {
     }
   } finally {pose.close();}
   if(!found.length) return null;
-  return {style,length:median(found.map(v=>v.length)),color:found[0].color,
+  return {style,length:median(found.map(v=>v.length)),color:found[0].color,fabric:found[0].fabric,
     flare:Array.from({length:5},(_,i)=>median(found.map(v=>v.flare[i])))};
 }

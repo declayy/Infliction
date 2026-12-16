@@ -1,4 +1,5 @@
 import * as THREE from './js/three.module.js';
+import {validFabric,createFabricTexture} from './fabric_texture.js';
 
 export const GARMENT_STYLES=['shirt','long_sleeve','shorts','trousers','bodysuit','skirt','dress'];
 export function validateTailoring(value) {
@@ -10,6 +11,10 @@ export function validateTailoring(value) {
     const length=value.length??1;
     if(!Number.isFinite(length)||length<.35||length>1.75) return null;
     config.length=length;
+    if(value.fabric!==undefined) {
+      if(!validFabric(value.fabric)) return null;
+      config.fabric=value.fabric;
+    }
     if(value.flare!==undefined) {
       if(!Array.isArray(value.flare)||value.flare.length!==5||!value.flare.every(v=>Number.isFinite(v)&&v>=1&&v<=2.8)) return null;
       config.flare=value.flare.slice();
@@ -111,7 +116,12 @@ function createSkirtMesh(sources,boneMap,config,material) {
   geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(skinIndices,4));
   geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
   geometry.setIndex(triangles);geometry.computeVertexNormals();
-  const mesh=new THREE.SkinnedMesh(geometry,material);
+  const fabricMaterial=config.fabric?material.clone():material;
+  if(config.fabric) {
+    fabricMaterial.map=createFabricTexture(config.fabric);
+    fabricMaterial.color.setRGB(1,1,1);
+  }
+  const mesh=new THREE.SkinnedMesh(geometry,fabricMaterial);
   mesh.name='Infliction '+config.style+' skirt';mesh.userData.inflictionClothGrid=true;mesh.userData.inflictionTailored=true;mesh.userData.inflictionGarment=true;
   mesh.position.copy(source.position);mesh.quaternion.copy(source.quaternion);mesh.scale.copy(source.scale);
   mesh.bindMode=source.bindMode;mesh.bind(source.skeleton,source.bindMatrix);mesh.frustumCulled=false;
@@ -201,8 +211,13 @@ export function createTailoredGarment(avatar,getBone,options) {
     }
     if(['skirt','dress'].includes(config.style)) meshes.push(createSkirtMesh(sources,boneMap,config,material));
     if(!meshes.length) throw Error('Keine geeignete skinnierte Körperoberfläche gefunden.');
-    return {config,meshes,dispose(){for(const mesh of meshes){mesh.removeFromParent();mesh.geometry.dispose();}material.dispose();}};
+    return {config,meshes,dispose(){for(const mesh of meshes){
+      mesh.removeFromParent();mesh.geometry.dispose();
+      if(mesh.material!==material){mesh.material.map?.dispose();mesh.material.dispose();}
+    }material.dispose();}};
   } catch(error) {
-    for(const mesh of meshes){mesh.removeFromParent();mesh.geometry.dispose();}material.dispose();throw error;
+    for(const mesh of meshes){mesh.removeFromParent();mesh.geometry.dispose();
+      if(mesh.material!==material){mesh.material.map?.dispose();mesh.material.dispose();}
+    }material.dispose();throw error;
   }
 }
