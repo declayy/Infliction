@@ -6,7 +6,7 @@ The public [itch.io product page](https://dokk75.itch.io/desktop-ai-companion) d
 
 ## Product direction
 
-Infliction is the desktop work surface and orchestration layer; GustavosCompanion (GC1/GC2 in the conversation) is the existing embodied companion runtime. The desired experience follows the supplied Astra screenshot: a persistent, expressive desktop character beside a capable workspace, with chat and voice as direct controls. Astra is a product/UX reference only. The companion remains an opt-in view/runtime so that the editor is still useful when Unity is stopped.
+Infliction is the desktop work surface and orchestration layer; GustavosCompanion (GC1/GC2 in the conversation) is the existing embodied companion runtime. The desired experience follows the supplied Astra screenshot: a persistent, expressive desktop character beside a capable workspace, with chat and voice as direct controls. Astra is a product/UX reference only. Infliction now owns an embedded VRM renderer and can display it in a separate transparent always-on-top window; the editor remains the full workspace.
 
 ## Repository findings
 
@@ -34,6 +34,16 @@ Infliction is the desktop work surface and orchestration layer; GustavosCompanio
 - The agent receives tool schemas and dispatches through the validated `ToolRegistry` in `backend/tools.py`.
 - `analysis_policy.py` classifies mutating tool calls and provides a per-action read-only exception. This allows companion status to stay read-only while avatar changes remain an explicit mutation.
 - The FastAPI backend is already local to the desktop app. The Electron renderer communicates with it through its existing API, so no renderer-to-Unity or renderer-to-arbitrary-process privilege is needed.
+
+### Current Infliction-first integration status
+
+- The Companion sidebar embeds GC's VRM WebGL viewer and its vendored Three.js/three-vrm modules. It no longer needs a running GC process to display a selected `.vrm`.
+- Electron opens VRM files through a filtered native picker, persists the selected path under the app's user-data folder, and reloads it when the IDE or desktop overlay opens. The file stays local.
+- The desktop view is a frameless transparent, always-on-top BrowserWindow. It shows the avatar with a compact top control strip, prompt input, image picker, microphone input, and a return-to-IDE button. Prompt and voice input use Infliction's existing agent/model route.
+- The backend has an in-process request/ack queue so the existing `companion_control` agent tool can address the embedded viewer. Implemented commands cover VRM switching, expression presets, actual model morph targets and material names, saved keyframe motions, and desktop mode.
+- The viewer reports the morph, expression, and material names it finds in the loaded model. This is the real boundary of appearance edits today: body shape can only change where the selected VRM supplies matching blend shapes; colors can only change on its materials. This slice does not generate new mesh topology or implement outfit-mesh switching.
+- The viewer stores learned motion keyframes in local browser storage and interpolates named humanoid bone rotations. It accepts keyframes produced by the agent; this first slice does not itself extract motion from a multi-frame video or train a motion model.
+- The overlay's browser speech input depends on the SpeechRecognition API exposed by the packaged Chromium build and needs runtime verification. No build or interactive app run was performed for this code change.
 
 ## Source-level feature notes
 

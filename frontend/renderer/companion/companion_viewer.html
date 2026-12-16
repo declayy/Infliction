@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8"/>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  canvas { display: block; width: 100% !important; height: 100% !important; }
+
+  #placeholder {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    pointer-events: none; user-select: none;
+    transition: opacity 0.4s;
+  }
+  #placeholder.hidden { opacity: 0; }
+  #ph-icon  { font-size: 56px; opacity: 0.18; margin-bottom: 14px; }
+  #ph-text  { font-size: 12px; color: #4A4870; text-align: center; line-height: 1.6; font-family: system-ui; }
+
+  #loading {
+    position: absolute; inset: 0;
+    display: none; flex-direction: column;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #loading.active { display: flex; }
+  #loading-bar-wrap { width: 160px; height: 3px; background: #1A1A2E; border-radius: 2px; margin-top: 12px; }
+  #loading-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #7C3AED, #06B6D4); border-radius: 2px; transition: width 0.1s; }
+  #loading-text { font-size: 11px; color: #4A4870; font-family: system-ui; }
+</style>
+</head>
+<body>
+
+<div id="placeholder">
+  <div id="ph-icon">🎭</div>
+  <div id="ph-text">Kein VRM Modell geladen<br/>Wähle eine .vrm Datei in den Einstellungen</div>
+</div>
+
+<div id="loading">
+  <div id="loading-text">Lade Modell...</div>
+  <div id="loading-bar-wrap"><div id="loading-bar"></div></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./js/three.module.js",
+    "@pixiv/three-vrm": "./js/three-vrm.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader }    from './js/GLTFLoader.js';
+import { OrbitControls } from './js/OrbitControls.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+// ═══════════════════════════════════════════════════
+// Renderer
+// ═══════════════════════════════════════════════════
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// ═══════════════════════════════════════════════════
+// Scene
+// ═══════════════════════════════════════════════════
+const scene = new THREE.Scene();
+
+// ═══════════════════════════════════════════════════
+// Camera
+// ═══════════════════════════════════════════════════
+const camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 1.35, 3.2);
+
+// ═══════════════════════════════════════════════════
+// Lights — warm-purple fill + cool rim
+// ═══════════════════════════════════════════════════
+const keyLight = new THREE.DirectionalLight(0xffeedd, 1.4);
+keyLight.position.set(2, 4, 3);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xA78BFA, 0.5);
+fillLight.position.set(-2, 2, -1);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0x06B6D4, 0.6);
+rimLight.position.set(0, 3, -4);
+scene.add(rimLight);
+
+scene.add(new THREE.AmbientLight(0x9B99C4, 0.3));
+
+// ═══════════════════════════════════════════════════
+// Orbit controls
+// ═══════════════════════════════════════════════════
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 0.4;
+controls.maxDistance = 12;
+controls.maxPolarAngle = Math.PI * 0.85;
+controls.update();
+
+// ═══════════════════════════════════════════════════
+// Character config (morphs + material colors)
+// ═══════════════════════════════════════════════════
+let characterConfig = null;
+
+const MAT_RULES = {
+  skin:    ['skin','body','face','flesh'],
+  lip:     ['lip','mouth'],
+  blush:   ['blush','cheek'],
+  hair:    ['hair','hairs'],
+  hairTip: ['hairtip','hair_tip','highlight'],
+  eye:     ['eye','iris','pupil'],
+  brow:    ['brow','eyebrow'],
+  clothA:  ['cloth','outfit','top','shirt','dress','jacket'],
+  clothB:  ['cloth2','outfit2','bottom','skirt','pant','trouser'],
+};
+
+function applyMaterialColors(materials) {
+  if (!vrm || !materials) return;
+  vrm.scene.traverse(obj => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      const nm = (mat.name || '').toLowerCase();
+      const exactColor = materials[mat.name];
+      if (exactColor && mat.color) {
+        try { mat.color.setStyle(exactColor); } catch (_) {}
+      }
+      for (const [key, keywords] of Object.entries(MAT_RULES)) {
+        if (keywords.some(kw => nm.includes(kw))) {
+          const hex = materials[key];
+          if (hex && mat.color) mat.color.setStyle(hex);
+        }
+      }
+    }
+  });
+}
+
+function applyCharacterConfig(cfg) {
+  if (!cfg || !vrm) return;
+  // Apply expressions / morph targets
+  if (cfg.Morphs) {
+    for (const [key, val] of Object.entries(cfg.Morphs)) {
+      try { vrm.expressionManager?.setValue(key, Number(val)); } catch (_) {}
+      vrm.scene.traverse(obj => {
+        if (obj.morphTargetDictionary && key in obj.morphTargetDictionary)
+          obj.morphTargetInfluences[obj.morphTargetDictionary[key]] = Number(val);
+      });
+    }
+  }
+  applyMaterialColors(cfg.Materials);
+}
+
+// ═══════════════════════════════════════════════════
+// VRM state
+// ═══════════════════════════════════════════════════
+let vrm = null;
+
+// Idle physics
+let breathPhase = 0;
+let headSwayPhase = Math.random() * Math.PI * 2;
+
+// Blink
+let blinkTimer  = 3 + Math.random() * 2;
+let blinkPhase  = 0;  // 0=open 1=closing 2=opening
+let blinkT      = 0;
+
+// Talking
+let isTalking   = false;
+let talkPhase   = 0;
+let activeMotion = null;
+const learnedMotions = JSON.parse(localStorage.getItem('inflictionCompanionMotions') || '{}');
+
+// Emotion interpolation
+const emotionTargets  = {};
+const emotionCurrent  = {};
+
+// Expression preset name mapping (VRM 1.0 names; three-vrm auto-maps VRM 0.x)
+const EMOTION_PRESETS = {
+  idle:      { happy: 0,   sad: 0,   angry: 0, surprised: 0, relaxed: 0.05 },
+  happy:     { happy: 0.9, relaxed: 0.2 },
+  sad:       { sad:   0.85 },
+  thinking:  { relaxed: 0.3, sad: 0.1 },
+  surprised: { surprised: 0.9 },
+  talking:   { happy: 0.15, relaxed: 0.1 },
+};
+
+const BASE_EMOTIONS = { happy: 0, sad: 0, angry: 0, surprised: 0, relaxed: 0 };
+
+function applyEmotion(name) {
+  isTalking = name === 'talking';
+  const preset = EMOTION_PRESETS[name] ?? {};
+  Object.assign(emotionTargets, BASE_EMOTIONS, preset);
+}
+applyEmotion('idle');
+
+// ═══════════════════════════════════════════════════
+// VRM loader
+// ═══════════════════════════════════════════════════
+const loader = new GLTFLoader();
+loader.register(parser => new VRMLoaderPlugin(parser));
+
+function showPlaceholder(show) {
+  const el = document.getElementById('placeholder');
+  if (show) el.classList.remove('hidden');
+  else       el.classList.add('hidden');
+}
+
+function setLoadingVisible(show, pct) {
+  const el = document.getElementById('loading');
+  if (show) { el.classList.add('active'); document.getElementById('loading-bar').style.width = pct + '%'; }
+  else       el.classList.remove('active');
+}
+
+function loadVrm(url) {
+  if (vrm) {
+    scene.remove(vrm.scene);
+    VRMUtils.deepDispose(vrm.scene);
+    vrm = null;
+  }
+  showPlaceholder(false);
+  setLoadingVisible(true, 0);
+
+  loader.load(
+    url,
+    (gltf) => {
+      const loaded = gltf.userData.vrm;
+
+      // Fix VRM 0.x axis (VRM 1.0 is already correct)
+      VRMUtils.rotateVRM0(loaded);
+
+      // Optimize materials for rendering
+      VRMUtils.removeUnnecessaryVertices(gltf.scene);
+      VRMUtils.combineSkeletons(gltf.scene);
+
+      scene.add(loaded.scene);
+      vrm = loaded;
+
+      // Apply saved character config (morphs + colors)
+      if (characterConfig) applyCharacterConfig(characterConfig);
+
+      // Auto-fit camera
+      const box    = new THREE.Box3().setFromObject(loaded.scene);
+      const height = box.max.y - box.min.y;
+      const cx     = (box.max.x + box.min.x) / 2;
+      const cy     = box.min.y + height * 0.5;
+      controls.target.set(cx, box.min.y + height * 0.55, 0);
+      camera.position.set(cx, box.min.y + height * 0.55, height * 1.85);
+      controls.update();
+
+      setLoadingVisible(false, 100);
+
+      postToHost({ event: 'vrmLoaded', capabilities: getCapabilities() });
+    },
+    (prog) => {
+      const pct = prog.total > 0 ? (prog.loaded / prog.total * 100) : 50;
+      setLoadingVisible(true, pct);
+    },
+    (err) => {
+      console.error('VRM load error:', err);
+      setLoadingVisible(false, 0);
+      showPlaceholder(true);
+      postToHost({ event: 'vrmError', message: String(err) });
+    }
+  );
+}
+
+// ═══════════════════════════════════════════════════
+// Per-frame animations
+// ═══════════════════════════════════════════════════
+function animateIdle(dt) {
+  if (!vrm) return;
+
+  breathPhase   += dt * 0.9;
+  headSwayPhase += dt * 0.35;
+
+  const breathY  = Math.sin(breathPhase)       * 0.003;
+  const swayZ    = Math.sin(headSwayPhase)     * 0.018;
+  const swayY    = Math.cos(headSwayPhase * 0.8) * 0.012;
+
+  const chest = vrm.humanoid.getNormalizedBoneNode('upperChest')
+             ?? vrm.humanoid.getNormalizedBoneNode('chest');
+  if (chest) {
+    chest.rotation.x = breathY;
+    chest.rotation.z = swayZ * 0.2;
+  }
+
+  const spine = vrm.humanoid.getNormalizedBoneNode('spine');
+  if (spine) { spine.rotation.z = swayZ * 0.12; }
+
+  const neck = vrm.humanoid.getNormalizedBoneNode('neck');
+  if (neck) { neck.rotation.y = swayY * 0.4; }
+
+  const head = vrm.humanoid.getNormalizedBoneNode('head');
+  if (head) {
+    head.rotation.y = swayY;
+    head.rotation.z = swayZ * 0.08;
+    if (isTalking) {
+      talkPhase += dt * 5;
+      head.rotation.x = Math.sin(talkPhase) * 0.025;
+    } else {
+      head.rotation.x = Math.sin(breathPhase * 0.5) * 0.008;
+    }
+  }
+
+  // Subtle arm sway
+  const lArm = vrm.humanoid.getNormalizedBoneNode('leftUpperArm');
+  if (lArm) { lArm.rotation.z = 0.08 + Math.sin(breathPhase) * 0.012; }
+
+  const rArm = vrm.humanoid.getNormalizedBoneNode('rightUpperArm');
+  if (rArm) { rArm.rotation.z = -(0.08 + Math.sin(breathPhase) * 0.012); }
+}
+
+function animateBlink(dt) {
+  if (!vrm?.expressionManager) return;
+
+  if (blinkPhase === 0) {
+    blinkTimer -= dt;
+    if (blinkTimer <= 0) {
+      blinkPhase = 1; blinkT = 0;
+      blinkTimer = 2.5 + Math.random() * 3;
+    }
+  }
+
+  if (blinkPhase > 0) {
+    blinkT += dt * 10;
+    let val = 0;
+
+    if (blinkPhase === 1) {               // closing
+      val = Math.min(blinkT, 1);
+      if (blinkT >= 1) { blinkPhase = 2; blinkT = 0; }
+    } else if (blinkPhase === 2) {        // hold closed
+      val = 1;
+      if (blinkT > 0.06) { blinkPhase = 3; blinkT = 0; }
+    } else if (blinkPhase === 3) {        // opening
+      val = 1 - Math.min(blinkT, 1);
+      if (blinkT >= 1) { blinkPhase = 0; val = 0; }
+    }
+
+    vrm.expressionManager.setValue('blinkLeft',  val);
+    vrm.expressionManager.setValue('blinkRight', val);
+  }
+}
+
+function applyMotion(now) {
+  if (!vrm || !activeMotion) return;
+  const elapsed = (now - activeMotion.started) / 1000;
+  const frames = activeMotion.frames;
+  const times = [0];
+  for (let i = 1; i < frames.length; i++) times[i] = times[i - 1] + Math.max(0.01, Number(frames[i - 1].duration) || 0.5);
+  const total = times[times.length - 1] + Math.max(0.01, Number(frames.at(-1).duration) || 0.5);
+  if (elapsed >= total) { activeMotion = null; return; }
+  let index = 0;
+  while (index < frames.length - 2 && elapsed > times[index + 1]) index++;
+  const a = frames[index], b = frames[index + 1] || a;
+  const t = Math.max(0, Math.min(1, (elapsed - times[index]) / Math.max(0.01, times[index + 1] - times[index])));
+  const bonesA = new Map((a.bones || []).map((bone) => [bone.bone, bone]));
+  for (const bone of b.bones || []) {
+    const node = vrm.humanoid.getNormalizedBoneNode(bone.bone);
+    if (!node) continue;
+    const from = bonesA.get(bone.bone) || bone;
+    const blend = Math.max(0, Math.min(1, Number(bone.blend ?? 1)));
+    for (const axis of ['x', 'y', 'z']) {
+      const angle = (Number(from[axis]) + (Number(bone[axis]) - Number(from[axis])) * t) * Math.PI / 180;
+      node.rotation[axis] += (angle - node.rotation[axis]) * blend;
+    }
+  }
+}
+
+function lerpEmotions(dt) {
+  if (!vrm?.expressionManager) return;
+
+  const speed = dt * 2.5;
+
+  for (const [key, target] of Object.entries(emotionTargets)) {
+    const cur  = emotionCurrent[key] ?? 0;
+    const next = cur + (target - cur) * Math.min(speed, 1);
+    emotionCurrent[key] = next;
+    vrm.expressionManager.setValue(key, next);
+  }
+
+  // Talking mouth morph (aa / ih lipflap)
+  if (isTalking) {
+    talkPhase = (talkPhase || 0);   // already advanced in animateIdle
+    const aa = Math.max(0, Math.sin(talkPhase))       * 0.55;
+    const ih = Math.max(0, Math.sin(talkPhase + 1.2)) * 0.2;
+    vrm.expressionManager.setValue('aa', aa);
+    vrm.expressionManager.setValue('ih', ih);
+  } else {
+    vrm.expressionManager.setValue('aa', 0);
+    vrm.expressionManager.setValue('ih', 0);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// Render loop
+// ═══════════════════════════════════════════════════
+const clock = new THREE.Clock();
+
+(function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05); // cap at 50ms to prevent jumps
+
+  animateIdle(dt);
+  applyMotion(performance.now());
+  animateBlink(dt);
+  lerpEmotions(dt);
+
+  if (vrm) vrm.update(dt);  // spring bones physics
+  controls.update();
+  renderer.render(scene, camera);
+})();
+
+// ═══════════════════════════════════════════════════
+// Resize
+// ═══════════════════════════════════════════════════
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ═══════════════════════════════════════════════════
+// WebView2 bridge
+// ═══════════════════════════════════════════════════
+function postToHost(obj) {
+  try { window.chrome?.webview?.postMessage(JSON.stringify(obj)); } catch (_) {}
+  try { window.parent?.postMessage({ channel: 'infliction-companion', ...obj }, location.origin); } catch (_) {}
+}
+
+function handleHostCommand(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  switch (msg.cmd) {
+    case 'loadVrm':
+      loadVrm(msg.url);
+      break;
+    case 'loadConfig':
+      characterConfig = msg.config;
+      applyCharacterConfig(msg.config);
+      break;
+    case 'clearVrm':
+      if (vrm) { scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); vrm = null; }
+      showPlaceholder(true);
+      break;
+    case 'setEmotion':
+      applyEmotion(msg.emotion);
+      break;
+    case 'setMorphs': {
+      const morphs = msg.morphs && typeof msg.morphs === 'object' ? msg.morphs : {};
+      for (const [name, rawValue] of Object.entries(morphs)) {
+        const value = Math.max(0, Math.min(1, Number(rawValue)));
+        if (!Number.isFinite(value)) continue;
+        vrm?.scene?.traverse(obj => {
+          if (obj.morphTargetDictionary && name in obj.morphTargetDictionary)
+            obj.morphTargetInfluences[obj.morphTargetDictionary[name]] = value;
+        });
+        try { vrm?.expressionManager?.setValue(name, value); } catch (_) {}
+      }
+      break;
+    }
+    case 'learnMotion': {
+      const name = String(msg.name || '').trim().slice(0, 80);
+      const frames = Array.isArray(msg.frames) ? msg.frames : [];
+      if (!name || frames.length < 2 || frames.length > 10) break;
+      learnedMotions[name] = { description: String(msg.description || '').slice(0, 500), frames };
+      localStorage.setItem('inflictionCompanionMotions', JSON.stringify(learnedMotions));
+      postToHost({ event: 'motionLearned', name });
+      break;
+    }
+    case 'playMotion': {
+      const motion = learnedMotions[String(msg.name || '')];
+      if (motion) activeMotion = { frames: motion.frames, started: performance.now() };
+      break;
+    }
+    case 'setMaterial': {
+      const materials = msg.materials && typeof msg.materials === 'object' ? msg.materials : {};
+      applyMaterialColors(materials);
+      break;
+    }
+    case 'setLight':
+      keyLight.intensity  = msg.key  ?? 1.4;
+      fillLight.intensity = msg.fill ?? 0.5;
+      rimLight.intensity  = msg.rim  ?? 0.6;
+      break;
+    case 'resetCamera':
+      if (vrm) {
+        const box = new THREE.Box3().setFromObject(vrm.scene);
+        const h   = box.max.y - box.min.y;
+        controls.target.set(0, box.min.y + h * 0.55, 0);
+        camera.position.set(0, box.min.y + h * 0.55, h * 1.85);
+        controls.update();
+      }
+      break;
+  }
+}
+
+window.addEventListener('message', e => {
+  if (e.source !== window.parent || e.origin !== location.origin) return;
+  if (e.data?.channel === 'infliction-companion-command') handleHostCommand(e.data);
+});
+window.chrome?.webview?.addEventListener('message', e => {
+  let msg;
+  try { msg = JSON.parse(e.data); } catch { return; }
+  handleHostCommand(msg);
+});
+
+function getCapabilities() {
+  if (!vrm) return { loaded: false, morphs: [], expressions: [], materials: [] };
+  const morphs = new Set();
+  const materials = new Set();
+  vrm.scene.traverse(obj => {
+    for (const name of Object.keys(obj.morphTargetDictionary || {})) morphs.add(name);
+    if (obj.isMesh) for (const material of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
+      if (material?.name) materials.add(material.name);
+    }
+  });
+  const expressions = Object.keys(vrm.expressionManager?.expressionMap || {});
+  return { loaded: true, morphs: [...morphs].sort(), expressions: expressions.sort(), materials: [...materials].sort() };
+}
+
+// Signal ready
+postToHost({ event: 'ready', capabilities: getCapabilities() });
+</script>
+</body>
+</html>

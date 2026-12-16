@@ -492,6 +492,27 @@ body:not(.art-motes) .design-motes { display: none; }
 .companion-prompt-card p { color: var(--ui-muted); font-size: 10px; line-height: 1.6; }
 .companion-prompt-card code { color: var(--violet-pale); }
 .companion-example { margin: 10px 0; padding: 9px; border-left: 2px solid var(--violet-hot); background: color-mix(in srgb, var(--violet-hot) 6%, transparent); color: var(--ui-text); font-size: 10px; font-style: italic; line-height: 1.55; }
+.companion-stage { position: relative; height: min(52vh, 500px); min-height: 260px; margin: 0 12px; overflow: hidden; border: 1px solid var(--ui-edge); border-radius: 9px; background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--violet-hot) 20%, transparent), transparent 68%); }
+.companion-stage iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+.companion-stage-label { position: absolute; inset: auto 0 12px; text-align: center; color: var(--ui-muted); font: 10px system-ui; pointer-events: none; }
+body:not(.avatar-overlay) .companion-overlay-controls { display: none; }
+body:not(.avatar-overlay) #companionOverlayReturn { display: none; }
+body.avatar-overlay { min-width: 0; min-height: 0; overflow: hidden; background: transparent !important; }
+body.avatar-overlay #shell, body.avatar-overlay #sidebar { display: contents !important; overflow: visible !important; }
+body.avatar-overlay > * { visibility: hidden !important; }
+body.avatar-overlay #panel-companion { display: flex !important; visibility: visible !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; padding: 0 !important; overflow: hidden !important; border: 0 !important; background: transparent !important; z-index: 99999 !important; }
+body.avatar-overlay #panel-companion * { visibility: visible !important; }
+body.avatar-overlay #panel-companion .panel-head { height: 34px; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--violet-hot) 45%, transparent); border-radius: 9px; background: color-mix(in srgb, #100c19 82%, transparent); -webkit-app-region: drag; }
+body.avatar-overlay #panel-companion .panel-head button { -webkit-app-region: no-drag; }
+body.avatar-overlay #companionOpenAvatar, body.avatar-overlay #companionDesktopMode, body.avatar-overlay #companionRefresh { display: none !important; }
+body.avatar-overlay #panel-companion .companion-card,
+body.avatar-overlay #panel-companion .companion-prompt-card { display: none !important; }
+body.avatar-overlay #panel-companion .companion-stage { position: absolute; inset: 70px 0 0; height: auto; min-height: 0; margin: 0; border: 0; background: transparent; }
+body.avatar-overlay #panel-companion .companion-stage iframe { background: transparent; }
+body.avatar-overlay #panel-companion .panel-head > span { font-size: 10px; }
+body.avatar-overlay #panel-companion .companion-overlay-controls { display: flex; position: absolute; z-index: 2; top: 38px; left: 7px; right: 7px; height: 30px; gap: 5px; padding: 3px; border: 1px solid color-mix(in srgb, var(--violet-hot) 40%, transparent); border-radius: 8px; background: color-mix(in srgb, #100c19 82%, transparent); }
+body.avatar-overlay #companionOverlayPrompt { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ui-text); font-size: 10px; }
+body.avatar-overlay #companionOverlaySend, body.avatar-overlay #companionOverlayVoice, body.avatar-overlay #companionOverlayImage { padding: 0 7px; border: 1px solid var(--ui-edge); border-radius: 6px; background: color-mix(in srgb, var(--violet-hot) 15%, transparent); color: var(--ui-text); font-size: 9px; }
 
 #editorArea {
   min-width: 0;

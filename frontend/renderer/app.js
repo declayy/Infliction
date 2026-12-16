@@ -5850,15 +5850,154 @@ function browserResultText(result) {
 async function refreshCompanionStatus() {
   const status = $("#companionStatus");
   if (!status) return;
-  status.textContent = "Verbindungsstatus wird geladen…";
-  status.classList.remove("err", "online");
+  const ready = !!document.querySelector("#companionViewer")?.contentWindow;
+  status.textContent = ready ? "Infliction-Viewer bereit · VRM lokal laden" : "3D-Viewer wird geladen…";
+  status.classList.toggle("online", ready);
+  status.classList.remove("err");
+}
+
+let companionBlobUrl = null;
+let companionModelLoadRequested = false;
+function sendCompanionCommand(command) {
+  const frame = $("#companionViewer");
+  if (!frame?.contentWindow) return false;
+  frame.contentWindow.postMessage({ channel: "infliction-companion-command", ...command }, location.origin);
+  return true;
+}
+
+async function openCompanionAvatar() {
   try {
-    const result = await api("/api/companion/status", { timeoutMs: 5000 });
-    status.textContent = result.connected ? "Verbunden · Unity-Avatar bereit" : "GC läuft · Unity-Avatar noch nicht bereit";
-    status.classList.toggle("online", !!result.connected);
+    const model = await window.infliction?.openAvatarModel?.();
+    if (!model) return;
+    loadCompanionModel(model);
   } catch (error) {
-    status.textContent = "Nicht verbunden · GustavosCompanion öffnen";
-    status.classList.add("err");
+    const status = $("#companionStatus");
+    if (status) { status.textContent = `Avatar konnte nicht geöffnet werden: ${error.message}`; status.classList.add("err"); }
+  }
+}
+
+function loadCompanionModel(model) {
+  if (!model?.base64) return;
+  const binary = Uint8Array.from(atob(model.base64), (char) => char.charCodeAt(0));
+  if (companionBlobUrl) URL.revokeObjectURL(companionBlobUrl);
+  companionBlobUrl = URL.createObjectURL(new Blob([binary], { type: "model/gltf-binary" }));
+  const label = $("#companionAvatarLabel");
+  if (label) label.textContent = `Lade ${model.name} …`;
+  sendCompanionCommand({ cmd: "loadVrm", url: companionBlobUrl });
+}
+
+async function loadSavedCompanionModel() {
+  if (companionModelLoadRequested) return;
+  companionModelLoadRequested = true;
+  try { loadCompanionModel(await window.infliction?.getSavedAvatarModel?.()); }
+  catch (_) { /* no saved avatar available */ }
+}
+
+function handleCompanionViewerMessage(event) {
+  if (event.origin !== location.origin || event.source !== $("#companionViewer")?.contentWindow) return;
+  const message = event.data;
+  if (message?.channel !== "infliction-companion") return;
+  if (message.event === "ready") {
+    void refreshCompanionStatus();
+    void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ viewerReady: true, loaded: false }) }).catch(() => {});
+    void pollCompanionCommands();
+    void loadSavedCompanionModel();
+  }
+  if (message.event === "vrmLoaded") {
+    const status = $("#companionStatus");
+    if (status) { status.textContent = "Avatar aktiv · Morphs " + (message.capabilities?.morphs?.length ?? 0) + " · Materialien " + (message.capabilities?.materials?.length ?? 0); status.classList.add("online"); }
+    $("#companionAvatarLabel").textContent = "";
+    void api("/api/companion/renderer/capabilities", { method: "POST", body: JSON.stringify({ ...(message.capabilities || {}), viewerReady: true }) }).catch(() => {});
+    if (companionBlobUrl) { URL.revokeObjectURL(companionBlobUrl); companionBlobUrl = null; }
+  }
+  if (message.event === "vrmError") {
+    const status = $("#companionStatus");
+    if (status) { status.textContent = `VRM konnte nicht geladen werden: ${message.message || "Unbekannter Fehler"}`; status.classList.add("err"); }
+  }
+}
+
+let companionVoiceRecognition = null;
+function sendCompanionOverlayPrompt() {
+  const prompt = $("#companionOverlayPrompt");
+  const input = $("#input");
+  if (!prompt?.value.trim() || !input) return;
+  input.value = prompt.value.trim();
+  prompt.value = "";
+  prompt.placeholder = "Companion per Prompt steuern …";
+  void sendMessage();
+}
+
+function startCompanionVoiceInput() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    const status = $("#companionStatus");
+    if (status) { status.textContent = "Spracherkennung wird von dieser Electron-Version nicht unterstützt."; status.classList.add("err"); }
+    return;
+  }
+  if (companionVoiceRecognition) { companionVoiceRecognition.stop(); companionVoiceRecognition = null; return; }
+  const recognition = new Recognition();
+  companionVoiceRecognition = recognition;
+  recognition.lang = navigator.language || "de-DE";
+  recognition.interimResults = true;
+  recognition.onresult = (event) => {
+    const transcript = Array.from(event.results).map((result) => result[0]?.transcript || "").join("").trim();
+    $("#companionOverlayPrompt").value = transcript;
+  };
+  recognition.onerror = (event) => {
+    const status = $("#companionStatus");
+    if (status) { status.textContent = `Spracheingabe: ${event.error}`; status.classList.add("err"); }
+  };
+  recognition.onend = () => {
+    companionVoiceRecognition = null;
+    if ($("#companionOverlayPrompt")?.value.trim()) sendCompanionOverlayPrompt();
+  };
+  recognition.start();
+}
+
+let companionCommandLoop = false;
+async function pollCompanionCommands() {
+  if (companionCommandLoop) return;
+  companionCommandLoop = true;
+  while (companionCommandLoop) {
+    try {
+      const task = await api("/api/companion/renderer/next", { timeoutMs: 20000, cache: "no-store" });
+      if (!task?.id) continue;
+      let result;
+      let afterAck = null;
+      const args = task.arguments || {};
+      if (task.command === "avatar.set") {
+        try {
+          const model = await window.infliction?.loadAvatarPath?.(args.path);
+          if (model) { loadCompanionModel(model); result = true; }
+          else result = false;
+        } catch (error) { result = false; }
+      } else if (task.command === "avatar.emotion") {
+        result = sendCompanionCommand({ cmd: "setEmotion", emotion: args.emotion });
+      } else if (task.command === "avatar.customize") {
+        if (args.morphs && typeof args.morphs === "object") sendCompanionCommand({ cmd: "setMorphs", morphs: args.morphs });
+        if (args.materials && typeof args.materials === "object") sendCompanionCommand({ cmd: "setMaterial", materials: args.materials });
+        result = !!(args.morphs || args.materials);
+      } else if (task.command === "avatar.learn_motion") {
+        result = sendCompanionCommand({ cmd: "learnMotion", ...args });
+      } else if (task.command === "avatar.play_motion") {
+        result = sendCompanionCommand({ cmd: "playMotion", name: args.name });
+      } else if (task.command === "avatar.desktop_mode") {
+        result = true;
+        afterAck = () => {
+          companionCommandLoop = false;
+          window.setTimeout(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 1100));
+            await window.infliction?.setCompanionDesktopMode?.(!!args.enabled);
+          }, 300);
+        };
+      } else {
+        result = false;
+      }
+      await api("/api/companion/renderer/ack", { method: "POST", body: JSON.stringify({ id: task.id, result: { ok: !!result, error: result ? undefined : "Diese Aktion wird vom eingebetteten Viewer noch nicht unterstützt oder der Viewer ist nicht bereit." } }) });
+      if (afterAck) afterAck();
+    } catch (error) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
   }
 }
 
@@ -6365,6 +6504,35 @@ function bindUI() {
   );
 
   $("#companionRefresh")?.addEventListener("click", () => void refreshCompanionStatus());
+  $("#companionOpenAvatar")?.addEventListener("click", () => void openCompanionAvatar());
+  $("#companionDesktopMode")?.addEventListener("click", async () => {
+    companionCommandLoop = false;
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await window.infliction?.setCompanionDesktopMode?.(true);
+  });
+  $("#companionOverlayReturn")?.addEventListener("click", async () => {
+    companionCommandLoop = false;
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await window.infliction?.setCompanionDesktopMode?.(false);
+  });
+  window.infliction?.onCompanionResumeCommands?.(() => {
+    companionModelLoadRequested = false;
+    void loadSavedCompanionModel();
+    void pollCompanionCommands();
+  });
+  $("#companionOverlaySend")?.addEventListener("click", sendCompanionOverlayPrompt);
+  $("#companionOverlayImage")?.addEventListener("click", () => $("#companionOverlayImageFile")?.click());
+  $("#companionOverlayImageFile")?.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      loadImageFile(file);
+      $("#companionOverlayPrompt").placeholder = `Referenz: ${file.name} · Änderungswunsch …`;
+    }
+    event.target.value = "";
+  });
+  $("#companionOverlayPrompt")?.addEventListener("keydown", (event) => { if (event.key === "Enter") sendCompanionOverlayPrompt(); });
+  $("#companionOverlayVoice")?.addEventListener("click", startCompanionVoiceInput);
+  window.addEventListener("message", handleCompanionViewerMessage);
 
   // Activity navigation
   document.querySelectorAll("[data-activity-group]").forEach((button) => {
@@ -6721,6 +6889,7 @@ function bindUI() {
 }
 
 async function init() {
+  if (new URLSearchParams(location.search).has("avatar-overlay")) document.body.classList.add("avatar-overlay");
   bindUI();
   bindSettings();
   void loadSlashCommands();

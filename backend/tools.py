@@ -7293,27 +7293,16 @@ def command_tool(
 
 # ======================================================== TOOL DEFINITIONS
 def companion_control_tool(*, action: str = "status", command: str = "", arguments: dict[str, Any] | None = None) -> str:
-    """Query GC companion state or issue one of its bounded presentation commands."""
-    base = "http://127.0.0.1:8378"
+    """Query Infliction's embedded avatar viewer or send it a prompt-driven command."""
+    from companion_bridge import bridge
     if action == "status":
-        url = base + "/status"
-        payload = None
+        return json.dumps({"connected": bool(bridge.capabilities.get("viewerReady")), **bridge.capabilities}, ensure_ascii=False)
     elif action == "command":
-        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"}:
+        if command not in {"avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion"}:
             return "Unbekannter Companion-Befehl."
-        url = base + "/command"
-        payload = json.dumps({"command": command, "arguments": arguments or {}}).encode("utf-8")
+        return json.dumps(bridge.submit(command, arguments or {}, 20.0), ensure_ascii=False)
     else:
         return "action muss status oder command sein."
-    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"} if payload else {}, method="POST" if payload else "GET")
-    try:
-        with urllib.request.urlopen(request, timeout=8.0 if payload is not None else 2.5) as response:
-            return response.read(65_536).decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        detail = exc.read(2_000).decode("utf-8", errors="replace")
-        return f"Companion API HTTP {exc.code}: {detail}"
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return f"GC Companion nicht erreichbar unter {base}. Starte GustavosCompanion und öffne dort den 3D-Avatar. ({type(exc).__name__})"
 
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -7321,13 +7310,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "companion_control",
-            "description": "Steuert den laufenden GustavosCompanion-Avatar aus Prompt oder Stimme: zuerst status abrufen. Bei avatar.customize ausschließlich supportedMorphs/supportedMaterials verwenden; bei avatar.outfit nur supportedOutfits. Bei avatar.learn_motion eine beschriebene oder aus geordneten Referenzbildern abgeleitete Bewegung in 2–10 zeitliche Humanoid-Keyframes übersetzen, dauerhaft speichern und abspielen; avatar.play_motion spielt eine gelernte Folge erneut ab. avatar.desktop_mode mit enabled=true zeigt GC als kompaktes Avatarfenster mit Promptleiste über der Desktop-IDE; false stellt das normale Fenster wieder her.",
+            "description": "Steuert den in Infliction eingebetteten VRM-Avatar per Prompt: zuerst status abrufen und nur gemeldete capabilities verwenden. avatar.set lädt einen lokalen .vrm-Pfad. avatar.customize verwendet exakte capabilities.morphs-Namen mit Werten 0..1 und capabilities.materials-Namen mit #RRGGBB. avatar.learn_motion speichert eine beschriebene oder aus geordneten Referenzbildern abgeleitete Bewegung als 2–10 zeitliche Humanoid-Keyframes; avatar.play_motion spielt sie ab. avatar.emotion setzt einen unterstützten Gesichtsausdruck. avatar.desktop_mode true zeigt das transparente Avatarfenster mit Prompt-/Spracheingabe, false kehrt zur IDE zurück.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["status", "command"]},
-                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"]},
-                    "arguments": {"type": "object", "description": "avatar.set: path eines vorhandenen .vrm-, .bundle- oder .unity3d-Modells (bevorzugt aus availableAvatars). avatar.customize: morphs = exakte supportedMorphs-Namen → Zahlen -1..1; materials = exakte supportedMaterials-Namen → #RRGGBB. avatar.learn_motion: name, description und frames als zeitlich geordnetes Array (2–10 Einträge mit duration und bones[{bone,x,y,z,blend}]); Gesamtzeit max. 60s, Winkel -180..180. avatar.play_motion: name einer gespeicherten Bewegung. avatar.desktop_mode: enabled true/false für kompaktes Avatar-Desktopfenster. emotion: emotion + optional intensity; pose: name; outfit: outfit aus supportedOutfits; scene: scene."}
+                    "command": {"type": "string", "enum": ["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion"]},
+                    "arguments": {"type": "object", "description": "avatar.set: lokaler Pfad zu .vrm. avatar.customize: morphs = exakte capabilities.morphs-Namen → Werte 0..1; materials = exakte capabilities.materials-Namen → #RRGGBB. avatar.learn_motion: name, description und frames als zeitlich geordnetes Array (2–10 Einträge mit duration und bones[{bone,x,y,z,blend}]); Winkel -180..180. avatar.play_motion: gespeicherter Bewegungsname. avatar.desktop_mode: enabled true/false. avatar.emotion: unterstützter Gesichtsausdruck."}
                 },
                 "required": ["action"]
             }

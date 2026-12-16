@@ -2,7 +2,7 @@
  * INFLICTION - Electron Hauptprozess
  * Startet das Python-Backend und öffnet das Editor-Fenster.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen } = require("electron");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -25,6 +25,8 @@ const WORKSPACE =
     : path.dirname(app.getAppPath()));
 
 let mainWindow = null;
+let companionOverlay = null;
+let avatarModelPath = null;
 let backendProc = null;
 const hasInstanceLock = app.requestSingleInstanceLock();
 
@@ -220,6 +222,15 @@ function liveMainWindow() {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
 }
 
+async function loadAvatarFile(filePath) {
+  if (typeof filePath !== "string" || path.extname(filePath).toLowerCase() !== ".vrm") throw new Error("Es werden nur .vrm-Modelle unterstützt.");
+  const stat = await fs.promises.stat(filePath);
+  if (!stat.isFile() || stat.size > 250 * 1024 * 1024) throw new Error("VRM-Datei fehlt oder überschreitet 250 MB.");
+  avatarModelPath = filePath;
+  await fs.promises.writeFile(path.join(app.getPath("userData"), "companion-model.json"), JSON.stringify({ path: filePath }), "utf8");
+  return { name: path.basename(filePath), base64: (await fs.promises.readFile(filePath)).toString("base64") };
+}
+
 async function loadBackend(retry = 0) {
   if (!liveMainWindow()) return;
   try {
@@ -261,12 +272,83 @@ ipcMain.handle("dialog:openFile", async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
+ipcMain.handle("dialog:openAvatarModel", async () => {
+  const owner = liveMainWindow();
+  if (!owner) return null;
+  const result = await dialog.showOpenDialog(owner, {
+    properties: ["openFile"],
+    title: "VRM-Avatar öffnen",
+    filters: [{ name: "VRM Avatar", extensions: ["vrm"] }],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  return loadAvatarFile(result.filePaths[0]);
+});
+
+ipcMain.handle("avatar:loadPath", async (_event, filePath) => loadAvatarFile(filePath));
+
+ipcMain.handle("avatar:getSavedModel", async () => {
+  if (!avatarModelPath) return null;
+  try {
+    const stat = await fs.promises.stat(avatarModelPath);
+    if (!stat.isFile() || stat.size > 250 * 1024 * 1024) return null;
+    return { name: path.basename(avatarModelPath), base64: (await fs.promises.readFile(avatarModelPath)).toString("base64") };
+  } catch (_) { return null; }
+});
+
+function closeCompanionOverlay(restoreMain = true) {
+  const overlay = companionOverlay;
+  companionOverlay = null;
+  if (overlay && !overlay.isDestroyed()) overlay.destroy();
+  if (restoreMain && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("companion:resumeCommands");
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
+function openCompanionOverlay() {
+  if (companionOverlay && !companionOverlay.isDestroyed()) {
+    companionOverlay.show();
+    companionOverlay.focus();
+    return;
+  }
+  if (!BACKEND_URL || !mainWindow || mainWindow.isDestroyed()) return;
+  const display = screen.getPrimaryDisplay();
+  const bounds = display.workArea;
+  companionOverlay = new BrowserWindow({
+    x: Math.max(bounds.x, bounds.x + bounds.width - 390), y: bounds.y + 48,
+    width: 390, height: Math.min(720, bounds.height - 48), minWidth: 280, minHeight: 420,
+    show: false, frame: false, transparent: true, backgroundColor: "#00000000",
+    alwaysOnTop: true, skipTaskbar: true, resizable: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  companionOverlay.setAlwaysOnTop(true, "screen-saver");
+  companionOverlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  companionOverlay.once("ready-to-show", () => { companionOverlay?.show(); mainWindow?.hide(); });
+  companionOverlay.on("closed", () => {
+    companionOverlay = null;
+    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.webContents.send("companion:resumeCommands"); mainWindow.show(); }
+  });
+  companionOverlay.webContents.setWindowOpenHandler(({ url }) => { openExternalSafe(url); return { action: "deny" }; });
+  companionOverlay.loadURL(`${BACKEND_URL}/?avatar-overlay=1`);
+}
+
+ipcMain.handle("companion:desktopMode", async (_event, enabled) => {
+  if (enabled) openCompanionOverlay();
+  else closeCompanionOverlay(true);
+  return true;
+});
+
 ipcMain.handle("shell:openExternal", (_e, url) => openExternalSafe(url));
 
 // ------------------------------------------------------------ Lifecycle
 if (hasInstanceLock) app.whenReady().then(async () => {
   BACKEND_PORT = await resolveBackendPort();
   BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+  try {
+    const saved = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "companion-model.json"), "utf8"));
+    if (typeof saved.path === "string" && path.extname(saved.path).toLowerCase() === ".vrm") avatarModelPath = saved.path;
+  } catch (_) { /* no saved avatar */ }
   if (process.platform === "win32") app.setAppUserModelId("com.infliction.desktop");
   startBackend();
   createWindow();

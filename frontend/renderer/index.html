@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self' 'unsafe-inline' 'unsafe-eval' http://127.0.0.1:8377; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;" />
+        content="default-src 'self' 'unsafe-inline' 'unsafe-eval' http://127.0.0.1:8377 blob:; connect-src 'self' http://127.0.0.1:8377 blob:; img-src 'self' data: blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;" />
   <title>Infliction</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="ui-v2.css" />
@@ -125,19 +125,21 @@
       <section class="panel companion-panel" id="panel-companion">
         <div class="panel-head">
           <span>Desktop Companion</span>
-          <div class="panel-actions"><button id="companionRefresh" title="Verbindungsstatus aktualisieren">&#8635;</button></div>
+          <div class="panel-actions"><button id="companionOpenAvatar" title="VRM-Avatar öffnen">Avatar öffnen</button><button id="companionDesktopMode" title="Nur den Avatar auf dem Desktop anzeigen">Desktop-Modus</button><button id="companionOverlayReturn" title="Zur IDE zurückkehren">Zur IDE</button><button id="companionRefresh" title="Verbindungsstatus aktualisieren">&#8635;</button></div>
         </div>
+        <div class="companion-overlay-controls"><input id="companionOverlayPrompt" type="text" placeholder="Companion per Prompt steuern …"/><button id="companionOverlayImage" title="Referenzbild auswählen">Bild</button><input id="companionOverlayImageFile" type="file" accept="image/png,image/jpeg,image/webp" hidden/><button id="companionOverlaySend" title="Prompt senden">Senden</button><button id="companionOverlayVoice" title="Sprachbefehl aufnehmen">🎙</button></div>
         <div class="companion-card">
           <div class="companion-mark" aria-hidden="true">✦</div>
-          <div><strong>GustavosCompanion</strong><div id="companionStatus" class="companion-status">Verbindungsstatus wird geladen…</div></div>
+          <div><strong>Infliction Companion</strong><div id="companionStatus" class="companion-status">3D-Viewer wird geladen…</div></div>
         </div>
+        <div class="companion-stage"><iframe id="companionViewer" src="/companion/companion_viewer.html" title="3D Companion Avatar" allow="autoplay"></iframe><div class="companion-stage-label" id="companionAvatarLabel">VRM-Modell per „Avatar öffnen“ laden</div></div>
         <div class="companion-prompt-card">
           <div class="companion-prompt-title">Steuerung per Prompt und Stimme</div>
           <p>Beschreibe im Agent-Chat, wie dein Companion aussehen oder reagieren soll. Infliction prüft die Fähigkeiten des aktiven Modells und wendet passende Änderungen an.</p>
           <div class="companion-example">„Passe das Aussehen an dieses Referenzbild an und lerne die Bewegung aus diesen nummerierten Frames.“</div>
-          <p>GC Avatar Studio nimmt Referenzbilder an. Gesprochene Befehle und gelernte Bewegungen laufen über den Companion-Agenten.</p>
-          <p>Mit „Desktop-Modus an“ wechselst du zu GC als kompaktem, oben gehaltenem Avatarfenster; „Desktop-Modus aus“ stellt das normale Fenster wieder her.</p>
-          <p>Für einen anderen Avatar: „Lade das VRM-Modell aus <code>…</code>.“</p>
+          <p>Der Avatar wird direkt in Infliction gerendert. Erscheinungsänderungen, Gesichtsausdruck und gelernte Bewegungsabläufe steuerst du per Agent-Prompt oder im Desktop-Overlay per Spracheingabe.</p>
+          <p>Das gewählte VRM bleibt lokal gespeichert. Die sichtbaren Änderungsmöglichkeiten hängen von den tatsächlich im Modell vorhandenen Blendshapes und Materialien ab.</p>
+          <p>„Desktop-Modus“ zeigt das Modell in einem transparenten, stets sichtbaren Fenster mit einer kleinen Prompt- und Sprachleiste. „Zur IDE“ öffnet Infliction wieder.</p>
         </div>
       </section>
 

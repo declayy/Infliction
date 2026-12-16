@@ -633,8 +633,14 @@ class McpElicitationDecisionReq(BaseModel):
 
 class CompanionCommandReq(BaseModel):
     model_config = {"extra": "forbid"}
-    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion", "avatar.pose", "avatar.outfit", "avatar.scene"]
+    command: Literal["avatar.set", "avatar.customize", "avatar.learn_motion", "avatar.play_motion", "avatar.desktop_mode", "avatar.emotion"]
     arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class CompanionAckReq(BaseModel):
+    model_config = {"extra": "forbid"}
+    id: str = Field(..., min_length=32, max_length=32)
+    result: dict[str, Any] = Field(default_factory=dict)
 
 
 # ------------------------------------------------------------ Basic API
@@ -647,38 +653,40 @@ async def health() -> dict:
     }
 
 
-COMPANION_BRIDGE_URL = "http://127.0.0.1:8378"
-
-
-def _companion_request(path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    body = json.dumps(payload).encode("utf-8") if payload is not None else None
-    request = urllib.request.Request(
-        COMPANION_BRIDGE_URL + path, data=body,
-        headers={"Content-Type": "application/json"} if body is not None else {},
-        method="POST" if body is not None else "GET",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=8.0 if body is not None else 2.5) as response:
-            return json.loads(response.read(16_384).decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        try: detail = json.loads(exc.read(2_000).decode("utf-8"))
-        except Exception: detail = {"error": "bridge_error"}
-        raise HTTPException(exc.code, detail) from exc
-    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(503, "GustavosCompanion ist nicht erreichbar. Starte GC und öffne die 3D-Ansicht.") from exc
+from companion_bridge import bridge as companion_bridge
 
 
 @app.get("/api/companion/status")
 async def companion_status() -> dict[str, Any]:
-    return await asyncio.to_thread(_companion_request, "/status")
+    caps = companion_bridge.capabilities
+    return {"connected": bool(caps.get("viewerReady")), "loaded": bool(caps.get("loaded")), "capabilities": caps}
 
 
 @app.post("/api/companion/command")
 async def companion_command(request: CompanionCommandReq) -> dict[str, Any]:
-    return await asyncio.to_thread(
-        _companion_request, "/command",
-        {"command": request.command, "arguments": request.arguments},
-    )
+    return await asyncio.to_thread(companion_bridge.submit, request.command, request.arguments, 20.0)
+
+
+@app.get("/api/companion/renderer/next")
+async def companion_renderer_next() -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(companion_bridge.pending.get, True, 1.0)
+    except Exception:
+        return {"id": "", "command": "", "arguments": {}}
+
+
+@app.post("/api/companion/renderer/ack")
+async def companion_renderer_ack(request: CompanionAckReq) -> dict[str, bool]:
+    return {"accepted": companion_bridge.acknowledge(request.id, request.result)}
+
+
+@app.post("/api/companion/renderer/capabilities")
+async def companion_renderer_capabilities(request: Request) -> dict[str, bool]:
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(400, "Invalid capabilities")
+    companion_bridge.capabilities = {**data, "viewerReady": True}
+    return {"ok": True}
 
 
 @app.get("/api/tree")
