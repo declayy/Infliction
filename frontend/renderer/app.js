@@ -2284,7 +2284,7 @@ let referenceShapePending = false;
 async function fitAvatarFromReference(image) {
   const { analyzeReference } = await import("./companion/reference_shape.js");
   const shape = await analyzeReference(image.dataUrl);
-  if (!shape) throw new Error("Schultern und Hüfte müssen frontal sichtbar sein.");
+  if (!shape) throw new Error("Für die Schätzung muss das Gesicht oder der Oberkörper frontal und ausreichend groß sichtbar sein.");
   setStatus("Avatar wird mit den geschätzten Proportionen erzeugt …");
   const requestId = "reference-" + Date.now();
   const result = await new Promise((resolve) => {
@@ -2358,7 +2358,7 @@ async function sendMessage(options = {}) {
       setStatus("Referenzproportionen werden lokal geschätzt …");
       await fitAvatarFromReference(images[0]);
       addMessage("user", escapeHtml(text) + `<img class="chat-image" src="${images[0].dataUrl}" alt="Referenz">`);
-      addMessage("assistant", "Ara-Avatar mit geschätzten Referenzproportionen erzeugt und gespeichert.");
+      addMessage("assistant", "Ara-Avatar mit geschätzten Körper- und/oder Gesichtsproportionen erzeugt und gespeichert.");
       if (state.pendingImages === images && input.value.trim() === text) {
         input.value = "";
         state.pendingImages = [];

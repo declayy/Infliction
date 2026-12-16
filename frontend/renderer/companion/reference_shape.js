@@ -1,4 +1,5 @@
 import { createLandmarker } from './pose_capture.js';
+import { analyzeFace } from './reference_face.js';
 
 const clamp = value => Math.max(-0.6, Math.min(0.6, value));
 const rounded = value => Math.round(clamp(value) * 100) / 100 || 0;
@@ -42,10 +43,18 @@ export async function analyzeReference(dataUrl) {
   const bytes = Uint8Array.from(atob(match[2]), char => char.charCodeAt(0));
   const blob = new Blob([bytes], { type:match[1] });
   const image = await createImageBitmap(blob);
-  let landmarker;
+  let landmarker, body = null, face = null, bodyError, faceError;
   try {
-    landmarker = await createLandmarker('IMAGE');
-    const result = landmarker.detect(image);
-    return estimateShape(result.landmarks?.[0], result.worldLandmarks?.[0], image.width, image.height);
+    try {
+      landmarker = await createLandmarker('IMAGE');
+      const result = landmarker.detect(image);
+      body = estimateShape(result.landmarks?.[0], result.worldLandmarks?.[0], image.width, image.height);
+    } catch (error) {
+      bodyError = error;
+    } finally { landmarker?.close(); landmarker = null; }
+    try { face = await analyzeFace(image); } catch (error) { faceError = error; }
+    if (!body && !face && (bodyError || faceError)) throw bodyError || faceError;
+    if (!body && !face) return null;
+    return { modifiers:{ ...body?.modifiers, ...face?.modifiers }, ratios:{ ...body?.ratios, ...face?.ratios } };
   } finally { landmarker?.close(); image.close(); }
 }
